@@ -27,7 +27,7 @@ One UI codebase for every platform; UI changes ship without an SDK release.
 | `packages/bridge` (`@mobtale/bridge`)         | Done                                                             |
 | `packages/gig-ui` (`@mobtale/gig-ui`)         | Done: screens, player and the hosted app wired to API and bridge |
 | `packages/web` (`@mobtale/microgig-sdk`)      | Done: init, Gig Zone frame, bridge host, offline queue           |
-| `examples/web-sample`                         | Next                                                             |
+| `examples/web-sample`                         | Done: page and partner-backend stand-in (`npm run sample:web`)   |
 | Android / iOS / React Native shells           | After the first publisher is chosen                              |
 
 ## API contract
