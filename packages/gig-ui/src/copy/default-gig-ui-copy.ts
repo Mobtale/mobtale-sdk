@@ -23,4 +23,5 @@ export const defaultGigUiCopy: GigUiCopy = {
     unavailable: { title: "Something went wrong", body: "Try another offer." },
   },
   close: "Close",
+  creditNameFallback: "credits",
 };

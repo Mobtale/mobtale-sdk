@@ -1,3 +1,12 @@
+export { GigUiController } from "./app/gig-ui-controller.js";
+export { defaultApiBaseUrls } from "./app/default-api-base-urls.js";
+export { resolveApiBaseUrls } from "./app/resolve-api-base-urls.js";
+export { startGigUi } from "./app/start-gig-ui.js";
+export { StartGigUiError } from "./app/start-gig-ui-error.js";
+export { toApiError } from "./app/to-api-error.js";
+export { VisibilityWatcher } from "./app/visibility-watcher.js";
+export { GigUiApp } from "./components/gig-ui-app.js";
+export { GigUiScreen } from "./components/gig-ui-screen.js";
 export { CompletionView } from "./components/completion-view.js";
 export { GigCard } from "./components/gig-card.js";
 export { GigPlayerView } from "./components/gig-player-view.js";
@@ -27,21 +36,41 @@ export { resolveGigUiSettings } from "./settings/resolve-gig-ui-settings.js";
 export { initialGigPlayerState } from "./state/initial-gig-player-state.js";
 export { nextGigPlayerState } from "./state/next-gig-player-state.js";
 export { nextGigZoneState } from "./state/next-gig-zone-state.js";
+export { isFromShell } from "./shell/is-from-shell.js";
+export { readForeground } from "./shell/read-foreground.js";
+export { readOnline } from "./shell/read-online.js";
+export { readShellOrigin } from "./shell/read-shell-origin.js";
+export { ShellBridge } from "./shell/shell-bridge.js";
+export { ShellBridgeError } from "./shell/shell-bridge-error.js";
 export { defaultTheme } from "./theme/default-theme.js";
 export { themeVariables } from "./theme/theme-variables.js";
+export type { ApiBaseUrls } from "./types/api-base-urls.js";
 export type { EventInput } from "./types/event-input.js";
 export type { EventQueueOptions } from "./types/event-queue-options.js";
 export type { GigPlayerEvent } from "./types/gig-player-event.js";
 export type { GigPlayerState } from "./types/gig-player-state.js";
 export type { GigPlayerViewProps } from "./types/gig-player-view-props.js";
+export type { GigUiAppProps } from "./types/gig-ui-app-props.js";
+export type { GigUiControllerOptions } from "./types/gig-ui-controller-options.js";
 export type { GigUiCopy } from "./types/gig-ui-copy.js";
 export type { GigUiSettings } from "./types/gig-ui-settings.js";
+export type { GigUiScreenProps } from "./types/gig-ui-screen-props.js";
+export type { GigUiViewState } from "./types/gig-ui-view-state.js";
 export type { GigZoneEvent } from "./types/gig-zone-event.js";
 export type { GigZoneState } from "./types/gig-zone-state.js";
 export type { GigZoneViewProps } from "./types/gig-zone-view-props.js";
 export type { HlsInstance, HlsLibrary } from "./types/hls-library.js";
+export type {
+  CreateIntersectionObserver,
+  IntersectionEntryLike,
+  IntersectionObserverLike,
+} from "./types/intersection-observer-like.js";
 export type { PartnerTheme } from "./types/partner-theme.js";
 export type { RejectReason } from "./types/reject-reason.js";
+export type { ShellBridgeOptions } from "./types/shell-bridge-options.js";
+export type { ShellPort } from "./types/shell-port.js";
+export type { StartGigUiOptions } from "./types/start-gig-ui-options.js";
+export type { StartedGigUi } from "./types/started-gig-ui.js";
 export type { ThemeVariables } from "./types/theme-variables.js";
 export type { TimerHandle } from "./types/timer-handle.js";
 export type { VideoRendition } from "./types/video-rendition.js";

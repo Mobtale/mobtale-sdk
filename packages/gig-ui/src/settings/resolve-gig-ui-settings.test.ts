@@ -22,6 +22,9 @@ it.each([
   [{ progressMilestonesPct: [0, 50] }],
   [{ progressMilestonesPct: [150] }],
   [{ preferredVideoHeightPx: 0 }],
+  [{ impressionVisibleRatio: 0 }],
+  [{ impressionVisibleRatio: 1.5 }],
+  [{ bridgeTimeoutMs: -5 }],
 ])("falls back to the default for %j", (overrides) => {
   expect(resolveGigUiSettings(overrides)).toEqual(defaultGigUiSettings);
 });
@@ -32,4 +35,10 @@ it("never asks for more events per request than the server takes", () => {
 
 it("keeps a valid preferred video height", () => {
   expect(resolveGigUiSettings({ preferredVideoHeightPx: 720 }).preferredVideoHeightPx).toBe(720);
+});
+
+it("keeps a valid visibility ratio and never asks for more gigs than the server returns", () => {
+  const settings = resolveGigUiSettings({ impressionVisibleRatio: 1, maxGigsPerRequest: 10 });
+  expect(settings.impressionVisibleRatio).toBe(1);
+  expect(settings.maxGigsPerRequest).toBe(3);
 });

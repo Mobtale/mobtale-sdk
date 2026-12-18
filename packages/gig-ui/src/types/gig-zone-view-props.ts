@@ -8,4 +8,5 @@ export type GigZoneViewProps = {
   creditName: string;
   onPlay: (gig: Gig) => void;
   onRetry: () => void;
+  observeCard?: (deliveryId: string, element: Element | null) => void;
 };

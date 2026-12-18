@@ -10,4 +10,9 @@ export const defaultGigUiSettings: GigUiSettings = {
   progressMilestonesPct: [25, 50, 75, 100],
   // 480p starts fast on 4G and on low-end Android.
   preferredVideoHeightPx: 480,
+  // A card counts as seen once half of it has been on screen for impressionVisibleMs.
+  impressionVisibleRatio: 0.5,
+  // The server returns at most 3 gigs per ad request (AdRequest.maxGigs).
+  maxGigsPerRequest: 3,
+  bridgeTimeoutMs: 5_000,
 };

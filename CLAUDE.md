@@ -29,7 +29,7 @@ npm run sync:spec   # copy ../mobtale-backend/api/openapi.yaml and regenerate ty
 npm run typecheck
 npm test
 npm run format
-npm run build        # Gig UI bundle (screens preview for now)
+npm run build        # hosted Gig UI (index.html) and the screens preview (preview.html)
 npm run check:size   # first-load budget, 150 KB gzipped by default
 ```
 
@@ -50,8 +50,10 @@ a warm config cache, video first frame < 1 s at 480p.
    light loaded only when the browser can't play HLS), completion screen,
    theming from partner config, a screens preview (`npm run preview -w
 @mobtale/gig-ui`) and a first-load budget check in CI.
-   Left: wiring screens to the API, the event queue and the bridge (impressions,
-   progress milestones, back lock, offline completion hand-off).
+   Done: the hosted app (`index.html`): session from the shell, API host chosen
+   from the session's environment, partner config for theme and credit name,
+   impressions after 1 s at half visible, progress milestones, back lock,
+   offline completion hand-off, events to the server and to the shell.
 3. `@mobtale/microgig-sdk` (web): `init()` idempotent and never rejects,
    `showGigZone(element)`, iframe host, `postMessage` bridge with origin check,
    config cache (1 h), offline completion queue (IndexedDB, 24 h), sandbox mode
@@ -64,3 +66,5 @@ a warm config cache, video first frame < 1 s at 480p.
 
 - First publisher and its app platform (decides step 5)
 - Gig UI hosting domain (assume `gigs.mobtale.com`, sandbox `gigs.dev.mobtale.com`)
+- Session refresh: the hosted UI does not yet call `refreshSession` when the
+  token expires; it shows the expired state instead
