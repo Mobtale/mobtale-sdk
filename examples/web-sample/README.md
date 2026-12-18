@@ -45,6 +45,6 @@ MOBTALE_API_URL=http://localhost:8080 MOBTALE_GIG_UI_URL=http://localhost:5173/ 
 MOBTALE_API_SECRET=... MOBTALE_PLACEMENT_ID=... npm run sample:web
 ```
 
-The Gig UI calls the API from its own origin, so the backend has to allow that
-origin for browser requests. The backend has no CORS handling yet, so this
-last step fails in a real browser until it does.
+The Gig UI calls the API from its own origin, so the backend has to allow it:
+set `MOBTALE_BROWSER_ALLOWED_ORIGINS=http://localhost:5173` in the backend's
+`.env` (mobtale-backend PR #23).

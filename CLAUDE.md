@@ -63,7 +63,7 @@ a warm config cache, video first frame < 1 s at 480p.
    frame auto-resize.
 4. Done: `examples/web-sample` (`npm run sample:web`): three-step integration
    with a small server that plays the partner backend. Not yet run in a real
-   browser; the backend needs CORS for the Gig UI's origin first.
+   browser; the backend allows the Gig UI's origin from mobtale-backend #23.
 5. Native shell for the first publisher's platform (Android or iOS), then React Native.
 6. Size and performance checks in CI (bundle budget).
 
