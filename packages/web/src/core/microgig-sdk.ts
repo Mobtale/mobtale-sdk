@@ -1,14 +1,19 @@
 import type { UiToShellMethod } from "@mobtale/bridge";
 import { BridgeHost } from "../host/bridge-host.js";
 import { ShellRequestError } from "../host/shell-request-error.js";
+import { fetchPartnerConfig } from "../http/fetch-partner-config.js";
 import { sendQueuedCompletion } from "../http/send-queued-completion.js";
+import { configMaxAgeMs } from "../rules/config-max-age-ms.js";
+import { frameHeightPx } from "../rules/frame-height-px.js";
 import { frameSrc } from "../rules/frame-src.js";
 import { readQueueRequest } from "../rules/read-queue-request.js";
 import { readSdkEvent } from "../rules/read-sdk-event.js";
 import { validateInitOptions } from "../rules/validate-init-options.js";
 import { defaultApiBaseUrls, defaultGigUiUrls } from "../settings/default-hosts.js";
 import { CompletionQueue } from "../storage/completion-queue.js";
+import { ConfigCache } from "../storage/config-cache.js";
 import { loadDeviceId } from "../storage/load-device-id.js";
+import type { FrameLike } from "../types/frame-like.js";
 import type { GigZoneHandle } from "../types/gig-zone-handle.js";
 import type { HostEvent, HostEventType } from "../types/host-event.js";
 import type { HostListener } from "../types/host-listener.js";
@@ -26,6 +31,8 @@ const hiddenZone: GigZoneHandle = { isShown: false, destroy: () => {} };
 export class MicrogigSdk {
   private session: Session | undefined;
   private queue: CompletionQueue | undefined;
+  private configCache: ConfigCache | undefined;
+  private readingConfig: { scope: string; config: Promise<Record<string, unknown> | undefined> } | undefined;
   private readonly zones = new Set<Zone>();
   private readonly listeners = new Map<HostEventType, Set<(event: HostEvent) => void>>();
   private stopWatchingNetwork: (() => void) | undefined;
@@ -49,6 +56,7 @@ export class MicrogigSdk {
         ...(options.refreshSessionToken ? { refreshSessionToken: options.refreshSessionToken } : {}),
       };
       this.queue ??= new CompletionQueue(environment.store, this.options.settings, environment.nowMs);
+      this.configCache ??= new ConfigCache(environment.store, () => environment.nowMs());
       this.stopWatchingNetwork ??= environment.onNetworkChange((online) => this.networkChanged(online));
       void this.flushQueue();
       return { ok: true };
@@ -92,7 +100,7 @@ export class MicrogigSdk {
       frame,
       gigUiOrigin: new URL(session.gigUiUrl).origin,
       post: (message, targetOrigin) => environment.postToFrame(frame, message, targetOrigin),
-      handle: (name, payload) => this.handle(name, payload),
+      handle: (name, payload) => this.handle(name, payload, frame),
     });
     const stopMessages = environment.onMessage((event) => host.receive(event));
     const stopVisibility = environment.onVisibilityChange((visible) =>
@@ -115,7 +123,11 @@ export class MicrogigSdk {
     return { isShown: true, destroy: zone.destroy };
   }
 
-  private async handle(name: UiToShellMethod, payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+  private async handle(
+    name: UiToShellMethod,
+    payload: Record<string, unknown>,
+    frame: FrameLike,
+  ): Promise<Record<string, unknown>> {
     const environment = this.options.environment;
     const session = this.session;
     if (!environment || !session) throw new ShellRequestError("NOT_READY", "init has not succeeded");
@@ -153,9 +165,46 @@ export class MicrogigSdk {
       case "close":
         this.emit({ type: "closeRequested" });
         return {};
-      case "getConfig":
-        throw new ShellRequestError("NOT_SUPPORTED", "the Gig UI reads partner config itself");
+      case "getConfig": {
+        const config = await this.partnerConfig(environment, session);
+        if (!config) throw new ShellRequestError("UNAVAILABLE", "no partner config");
+        return { config };
+      }
+      case "setFrameHeight": {
+        const heightPx = frameHeightPx(payload, this.options.settings);
+        if (heightPx === undefined) throw new ShellRequestError("INVALID_REQUEST", "not a height");
+        frame.setHeightPx(heightPx);
+        return {};
+      }
     }
+  }
+
+  // Zones shown together share one read, and later page loads use the cached copy.
+  private partnerConfig(
+    environment: LoaderEnvironment,
+    session: Session,
+  ): Promise<Record<string, unknown> | undefined> {
+    const scope = `${session.environment} ${session.apiBaseUrl}`;
+    const cached = this.configCache?.read(scope);
+    if (cached) return Promise.resolve(cached);
+    if (this.readingConfig?.scope === scope) return this.readingConfig.config;
+    const config = fetchPartnerConfig({
+      fetch: environment.fetch,
+      session,
+      sdkVersion: this.options.sdkVersion,
+      requestId: `req_${environment.newId()}`,
+      timeoutMs: this.options.settings.requestTimeoutMs,
+    })
+      .then((fetched) => {
+        if (fetched)
+          this.configCache?.write(scope, fetched, configMaxAgeMs(fetched, this.options.settings.configCacheMaxAgeMs));
+        return fetched;
+      })
+      .finally(() => {
+        if (this.readingConfig?.config === config) this.readingConfig = undefined;
+      });
+    this.readingConfig = { scope, config };
+    return config;
   }
 
   private async refreshSession(session: Session): Promise<string> {

@@ -10,4 +10,5 @@ export type GigUiSettings = {
   maxGigsPerRequest: number;
   bridgeTimeoutMs: number;
   sessionRefreshTimeoutMs: number;
+  shellConfigTimeoutMs: number;
 };

@@ -8,6 +8,7 @@ export const uiToShellMethods = [
   "haptic",
   "setBackLocked",
   "close",
+  "setFrameHeight",
 ] as const;
 
 export type UiToShellMethod = (typeof uiToShellMethods)[number];

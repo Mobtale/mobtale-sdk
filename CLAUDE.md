@@ -59,8 +59,9 @@ a warm config cache, video first frame < 1 s at 480p.
    called again with a fresh token, `showGigZone(element)` in a sandboxed
    iframe, bridge host that checks the frame and the Gig UI's origin, offline
    completion queue (`localStorage`, 24 h, sent on reconnect and on init),
-   sandbox watermark, `on()` events for the host. Left: config cache (1 h) and
-   frame auto-resize.
+   sandbox watermark, `on()` events for the host, partner config cache (the
+   server's `cacheTtlSeconds`, at most 1 h) and a frame that fits the Gig UI's
+   height.
 4. Done: `examples/web-sample` (`npm run sample:web`): three-step integration
    with a small server that plays the partner backend. Not yet run in a real
    browser; the backend allows the Gig UI's origin from mobtale-backend #23.

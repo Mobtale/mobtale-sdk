@@ -26,6 +26,7 @@ it.each([
   [{ impressionVisibleRatio: 1.5 }],
   [{ bridgeTimeoutMs: -5 }],
   [{ sessionRefreshTimeoutMs: 0 }],
+  [{ shellConfigTimeoutMs: 1.5 }],
 ])("falls back to the default for %j", (overrides) => {
   expect(resolveGigUiSettings(overrides)).toEqual(defaultGigUiSettings);
 });

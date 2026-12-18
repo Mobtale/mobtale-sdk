@@ -21,6 +21,7 @@ export function resolveGigUiSettings(overrides: Partial<GigUiSettings> = {}): Gi
     ),
     bridgeTimeoutMs: positiveInteger(overrides.bridgeTimeoutMs, defaults.bridgeTimeoutMs),
     sessionRefreshTimeoutMs: positiveInteger(overrides.sessionRefreshTimeoutMs, defaults.sessionRefreshTimeoutMs),
+    shellConfigTimeoutMs: positiveInteger(overrides.shellConfigTimeoutMs, defaults.shellConfigTimeoutMs),
   };
 }
 

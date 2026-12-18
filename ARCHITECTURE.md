@@ -56,7 +56,10 @@ MobtaleSDK.on("backLockChanged", ({ locked }) => setBackButtonEnabled(!locked));
 
 ## Gig flow (SDK side)
 
-1. `GET /v1/partner/config` (cached for `cacheTtlSeconds`) → theme, credit name, caps.
+1. Partner config → theme, credit name, caps. The Gig UI asks the shell first
+   (`getConfig`, which the web loader caches for `cacheTtlSeconds`, at most
+   `configCacheMaxAgeMs`, 1 h) and reads `GET /v1/partner/config` itself when
+   the shell has none.
 2. `POST /v1/ad-requests` → gigs with signed `deliveryId`, or `emptyReason`
    (`NO_GIGS`, `DAILY_CAP_REACHED`, `PAUSED`) and `retryAt`.
 3. Card visible ≥ 1 s → `gig_impression` event.
@@ -163,6 +166,13 @@ allow-same-origin"`, `allow="autoplay; fullscreen"`, no referrer and a
 - `getSession` answers with the token, a device id kept in `localStorage`
   (`dev_` and 32 hex characters), `platform: "web"`, the environment and the
   placement. `refreshSession` calls the partner's `refreshSessionToken`.
+- `getConfig` answers `{ config }` from `localStorage` while it is fresh, and
+  otherwise reads `GET /v1/partner/config` once for all zones on the page. The
+  cache is kept per environment and API host and never holds the token. Any
+  failure answers `UNAVAILABLE`, and the Gig UI reads the config itself.
+- `setFrameHeight` (`{ heightPx }`) sets the frame's height, kept between
+  `frameMinHeightPx` (320) and `frameMaxHeightPx` (2000). The Gig UI sends it
+  whenever its content's height changes.
 - `queueCompletion` stores the request in `localStorage` (one entry per
   engagement, 24 h, at most 50). The loader sends queued completions with the
   stored idempotency key on `init()` and when the browser comes back online;
@@ -178,10 +188,10 @@ allow-same-origin"`, `allow="autoplay; fullscreen"`, no referrer and a
 
 `{ v: 1, id, type: "request" | "response" | "event", name, payload, error? }`
 
-| Name                                                                                                                              | Direction  |
-| --------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| `getSession`, `refreshSession`, `getConfig`, `emitEvent`, `queueCompletion`, `openRedemption`, `haptic`, `setBackLocked`, `close` | UI → shell |
-| `networkChanged`, `lifecycle`                                                                                                     | shell → UI |
+| Name                                                                                                                                                | Direction  |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `getSession`, `refreshSession`, `getConfig`, `emitEvent`, `queueCompletion`, `openRedemption`, `haptic`, `setBackLocked`, `close`, `setFrameHeight` | UI → shell |
+| `networkChanged`, `lifecycle`                                                                                                                       | shell → UI |
 
 Anything else, any other version, or a malformed message is dropped. Responses
 reuse the request's `id`. The UI times out a request after `bridgeTimeoutMs`
