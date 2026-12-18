@@ -31,6 +31,7 @@ npm test
 npm run format
 npm run build        # hosted Gig UI, screens preview and the web loader (ES module and IIFE)
 npm run check:size   # Gig UI first load (150 KB) and web loader (100 KB), gzipped
+npm run sample:web   # web sample on :5174 (see examples/web-sample/README.md)
 ```
 
 ## Targets
@@ -60,7 +61,9 @@ a warm config cache, video first frame < 1 s at 480p.
    completion queue (`localStorage`, 24 h, sent on reconnect and on init),
    sandbox watermark, `on()` events for the host. Left: config cache (1 h) and
    frame auto-resize.
-4. `examples/web-sample`: three-step integration against the sandbox API.
+4. Done: `examples/web-sample` (`npm run sample:web`): three-step integration
+   with a small server that plays the partner backend. Not yet run in a real
+   browser; the backend needs CORS for the Gig UI's origin first.
 5. Native shell for the first publisher's platform (Android or iOS), then React Native.
 6. Size and performance checks in CI (bundle budget).
 
