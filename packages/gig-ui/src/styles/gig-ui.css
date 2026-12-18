@@ -1,0 +1,164 @@
+.mt-root {
+  font-family: var(--mt-font);
+  color: var(--mt-text);
+  background: var(--mt-background);
+  -webkit-font-smoothing: antialiased;
+}
+
+.mt-root * {
+  box-sizing: border-box;
+}
+
+.mt-zone {
+  display: grid;
+  gap: 12px;
+}
+
+.mt-card,
+.mt-player-message,
+.mt-player {
+  border-radius: var(--mt-radius);
+  padding: 12px;
+  background: var(--mt-background);
+  border: 1px solid color-mix(in srgb, var(--mt-text) 12%, transparent);
+}
+
+.mt-thumb,
+.mt-skeleton-thumb,
+.mt-video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: calc(var(--mt-radius) - 4px);
+  background: color-mix(in srgb, var(--mt-text) 8%, transparent);
+}
+
+.mt-brand,
+.mt-title {
+  margin: 10px 0 4px;
+  font-weight: 600;
+}
+
+.mt-body {
+  margin: 0 0 10px;
+  opacity: 0.8;
+}
+
+.mt-button,
+.mt-option {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
+  border: 0;
+  border-radius: var(--mt-radius);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mt-button {
+  background: var(--mt-primary);
+  color: #fff;
+}
+
+.mt-option {
+  background: color-mix(in srgb, var(--mt-primary) 12%, transparent);
+  color: var(--mt-text);
+}
+
+.mt-poll {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.mt-player {
+  position: relative;
+}
+
+.mt-overlay {
+  position: absolute;
+  inset: auto 0 16px;
+  margin: 0;
+  text-align: center;
+}
+
+.mt-progress {
+  height: 4px;
+  margin-top: 8px;
+  background: var(--mt-primary);
+  transform-origin: left;
+  transition: transform 250ms linear;
+}
+
+.mt-skeleton-line {
+  height: 12px;
+  margin-top: 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--mt-text) 8%, transparent);
+}
+
+.mt-short {
+  width: 60%;
+}
+
+.mt-skeleton-thumb,
+.mt-skeleton-line {
+  animation: mt-pulse 1.2s ease-in-out infinite;
+}
+
+.mt-spinner {
+  width: 28px;
+  height: 28px;
+  margin: 8px auto;
+  border-radius: 50%;
+  border: 3px solid color-mix(in srgb, var(--mt-primary) 25%, transparent);
+  border-top-color: var(--mt-primary);
+  animation: mt-spin 0.8s linear infinite;
+}
+
+.mt-player-message {
+  text-align: center;
+}
+
+.mt-burst {
+  width: 56px;
+  height: 56px;
+  margin: 8px auto;
+  border-radius: 50%;
+  background: var(--mt-primary);
+  animation: mt-pop 400ms ease-out both;
+}
+
+@keyframes mt-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@keyframes mt-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes mt-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mt-skeleton-thumb,
+  .mt-skeleton-line,
+  .mt-spinner,
+  .mt-burst {
+    animation: none;
+  }
+  .mt-progress {
+    transition: none;
+  }
+}

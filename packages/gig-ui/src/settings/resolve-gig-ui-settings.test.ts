@@ -21,10 +21,15 @@ it.each([
   [{ progressMilestonesPct: [] }],
   [{ progressMilestonesPct: [0, 50] }],
   [{ progressMilestonesPct: [150] }],
+  [{ preferredVideoHeightPx: 0 }],
 ])("falls back to the default for %j", (overrides) => {
   expect(resolveGigUiSettings(overrides)).toEqual(defaultGigUiSettings);
 });
 
 it("never asks for more events per request than the server takes", () => {
   expect(resolveGigUiSettings({ maxEventsPerRequest: 500 }).maxEventsPerRequest).toBe(100);
+});
+
+it("keeps a valid preferred video height", () => {
+  expect(resolveGigUiSettings({ preferredVideoHeightPx: 720 }).preferredVideoHeightPx).toBe(720);
 });

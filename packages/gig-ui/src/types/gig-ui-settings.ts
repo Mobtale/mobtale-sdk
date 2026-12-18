@@ -5,4 +5,5 @@ export type GigUiSettings = {
   maxQueuedEvents: number;
   impressionVisibleMs: number;
   progressMilestonesPct: readonly number[];
+  preferredVideoHeightPx: number;
 };

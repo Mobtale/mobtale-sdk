@@ -8,4 +8,6 @@ export const defaultGigUiSettings: GigUiSettings = {
   maxQueuedEvents: 500,
   impressionVisibleMs: 1_000,
   progressMilestonesPct: [25, 50, 75, 100],
+  // 480p starts fast on 4G and on low-end Android.
+  preferredVideoHeightPx: 480,
 };

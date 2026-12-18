@@ -13,6 +13,7 @@ export function resolveGigUiSettings(overrides: Partial<GigUiSettings> = {}): Gi
     maxQueuedEvents: positiveInteger(overrides.maxQueuedEvents, defaults.maxQueuedEvents),
     impressionVisibleMs: positiveInteger(overrides.impressionVisibleMs, defaults.impressionVisibleMs),
     progressMilestonesPct: milestones(overrides.progressMilestonesPct, defaults.progressMilestonesPct),
+    preferredVideoHeightPx: positiveInteger(overrides.preferredVideoHeightPx, defaults.preferredVideoHeightPx),
   };
 }
 

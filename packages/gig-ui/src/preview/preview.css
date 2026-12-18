@@ -1,0 +1,19 @@
+body {
+  margin: 0;
+}
+
+.mt-preview {
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+.mt-preview section {
+  margin-bottom: 24px;
+}
+
+.mt-preview h2 {
+  font-size: 13px;
+  font-weight: 500;
+  opacity: 0.6;
+}
