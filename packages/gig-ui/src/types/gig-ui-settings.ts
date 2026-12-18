@@ -1,0 +1,8 @@
+export type GigUiSettings = {
+  flushIntervalMs: number;
+  flushAtEventCount: number;
+  maxEventsPerRequest: number;
+  maxQueuedEvents: number;
+  impressionVisibleMs: number;
+  progressMilestonesPct: readonly number[];
+};
