@@ -29,6 +29,8 @@ npm run sync:spec   # copy ../mobtale-backend/api/openapi.yaml and regenerate ty
 npm run typecheck
 npm test
 npm run format
+npm run build        # Gig UI bundle (screens preview for now)
+npm run check:size   # first-load budget, 150 KB gzipped by default
 ```
 
 ## Targets
@@ -44,8 +46,12 @@ a warm config cache, video first frame < 1 s at 480p.
 2. `@mobtale/gig-ui`: hosted UI (Preact + Vite). Done: GigZone and GigPlayer
    state machines with every state from ARCHITECTURE.md, error-to-state rules,
    event queue (flush every 10 s or 10 events, sequence numbers, retries).
-   Left: components for every state, Video Poll player (HLS, 480p first),
-   completion screen, theming from partner config, wiring to the API and bridge.
+   Done: components for every state, Video Poll player (480p first, hls.js
+   light loaded only when the browser can't play HLS), completion screen,
+   theming from partner config, a screens preview (`npm run preview -w
+@mobtale/gig-ui`) and a first-load budget check in CI.
+   Left: wiring screens to the API, the event queue and the bridge (impressions,
+   progress milestones, back lock, offline completion hand-off).
 3. `@mobtale/microgig-sdk` (web): `init()` idempotent and never rejects,
    `showGigZone(element)`, iframe host, `postMessage` bridge with origin check,
    config cache (1 h), offline completion queue (IndexedDB, 24 h), sandbox mode

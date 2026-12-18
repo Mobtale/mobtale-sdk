@@ -21,14 +21,14 @@ One UI codebase for every platform; UI changes ship without an SDK release.
 
 ## Packages
 
-| Package                                       | Status                                            |
-| --------------------------------------------- | ------------------------------------------------- |
-| `packages/api-client` (`@mobtale/api-client`) | Done                                              |
-| `packages/bridge` (`@mobtale/bridge`)         | Done                                              |
-| `packages/gig-ui` (`@mobtale/gig-ui`)         | State machines and event queue done; screens next |
-| `packages/web` (`@mobtale/microgig-sdk`)      | Next                                              |
-| `examples/web-sample`                         | Planned                                           |
-| Android / iOS / React Native shells           | After the first publisher is chosen               |
+| Package                                       | Status                                                            |
+| --------------------------------------------- | ----------------------------------------------------------------- |
+| `packages/api-client` (`@mobtale/api-client`) | Done                                                              |
+| `packages/bridge` (`@mobtale/bridge`)         | Done                                                              |
+| `packages/gig-ui` (`@mobtale/gig-ui`)         | State machines, event queue, screens and player done; wiring next |
+| `packages/web` (`@mobtale/microgig-sdk`)      | Next                                                              |
+| `examples/web-sample`                         | Planned                                                           |
+| Android / iOS / React Native shells           | After the first publisher is chosen                               |
 
 ## API contract
 
@@ -85,6 +85,29 @@ rejected, video failed (poll still completable).
   the oldest events go.
 - Every setting has a default in `defaultGigUiSettings`; `resolveGigUiSettings`
   falls back to it for anything missing or invalid.
+
+## Gig UI screens
+
+- `GigZoneView` and `GigPlayerView` render every state above from props alone;
+  they hold no state and call nothing. The wiring (next) keeps the state with the
+  reducers and passes callbacks down.
+- Every word a user reads is in `GigUiCopy` (`defaultGigUiCopy`), so partners can
+  override copy later without code changes. A fraud rejection has a title and no
+  reason.
+- `ThemeRoot` turns the partner theme into CSS variables (`themeVariables`).
+  Colours must be `#RRGGBB` and the font a plain family list, or the default is
+  used, so partner config can never inject CSS. `system` mode follows the
+  device's dark setting.
+- `VideoSurface` picks the rendition at or just below `preferredVideoHeightPx`
+  (480 by default). MP4, or HLS where the browser plays it natively, goes straight
+  on the `<video>`; otherwise the hls.js light build is imported on demand (about
+  117 KB gzipped, never in the first load). If autoplay is refused the native
+  controls appear; if the video cannot play, the poll is still answerable
+  (`videoFailed`).
+- Animations use `transform` and `opacity` only and stop under
+  `prefers-reduced-motion`.
+- `npm run build -w @mobtale/gig-ui` builds a preview page with every screen in
+  every state; `check:size` fails CI if the first load passes the budget.
 
 ## Bridge protocol v1
 

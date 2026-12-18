@@ -24,7 +24,9 @@ Same principles as the backend's `CODEBUILDING.md`, adapted for TypeScript.
 Inside a package: `types/` for types, `components/` for UI, `state/` for state
 machines, `rules/` for pure decisions (error to state, milestones), `settings/`
 for defaults, `events/` for the event queue, `operations/` or `http/` for I/O,
-`ids/` for id helpers.
+`ids/` for id helpers. In `gig-ui` also: `copy/` for user-facing words,
+`theme/` for partner theming, `video/` for media I/O, `styles/` for CSS, and
+`preview/` for the screens preview (never exported).
 
 ## 3. Naming over comments
 
@@ -73,7 +75,11 @@ for defaults, `events/` for the event queue, `operations/` or `http/` for I/O,
 - Use `it.each` tables for parsers and rules with several cases.
 - Test failure paths as carefully as success: retries, timeouts, malformed
   responses, offline, duplicate completions.
-- UI: every state of every component renders and has a test.
+- UI: every state of every component renders and has a test. Screens are
+  hook-free and take everything as props, so tests expand them with
+  `renderTree` and read them with `textOf`, `findAll` and `buttonsOf` (in
+  `src/test/`) without a DOM. Stateful pieces are small class components whose
+  lifecycle methods are called directly against fakes (`fakeVideo`, `fakeHls`).
 
 ## 8. Workflow
 
