@@ -26,8 +26,8 @@ One UI codebase for every platform; UI changes ship without an SDK release.
 | `packages/api-client` (`@mobtale/api-client`) | Done                                                             |
 | `packages/bridge` (`@mobtale/bridge`)         | Done                                                             |
 | `packages/gig-ui` (`@mobtale/gig-ui`)         | Done: screens, player and the hosted app wired to API and bridge |
-| `packages/web` (`@mobtale/microgig-sdk`)      | Next                                                             |
-| `examples/web-sample`                         | Planned                                                          |
+| `packages/web` (`@mobtale/microgig-sdk`)      | Done: init, Gig Zone frame, bridge host, offline queue           |
+| `examples/web-sample`                         | Next                                                             |
 | Android / iOS / React Native shells           | After the first publisher is chosen                              |
 
 ## API contract
@@ -43,9 +43,15 @@ One UI codebase for every platform; UI changes ship without an SDK release.
 // 1. The partner backend calls POST /v1/sdk/sessions with its API secret
 //    and an opaque partnerUserRef, and hands the session token to the app.
 // 2. Init
-await MobtaleSDK.init({ placementId: "plc_123", sessionToken: await getTokenFromYourBackend() });
-// 3. Render
-MobtaleSDK.showGigZone(document.getElementById("earn"));
+const result = await MobtaleSDK.init({
+  placementId: "plc_123",
+  environment: "sandbox", // or "live"
+  sessionToken: await getTokenFromYourBackend(),
+  refreshSessionToken: getTokenFromYourBackend, // optional
+});
+// 3. Render (shows nothing if init failed; never throws)
+const zone = MobtaleSDK.showGigZone(document.getElementById("earn"));
+MobtaleSDK.on("backLockChanged", ({ locked }) => setBackButtonEnabled(!locked));
 ```
 
 ## Gig flow (SDK side)
@@ -57,7 +63,7 @@ MobtaleSDK.showGigZone(document.getElementById("earn"));
 4. Play → `POST /v1/engagement-sessions` → `startToken` (server records start time).
 5. Progress events at 25/50/75/100%; back navigation locked during video and question.
 6. Answer → `POST /v1/engagements/{id}/complete` with a fresh idempotency key,
-   reused on every retry. Offline → queued, sent on reconnect within 24 h.
+   reused on every retry. Offline → queued by the shell, sent on reconnect within 24 h.
 7. `verified` → celebration screen with `creditsEarned` and `balanceCredits`.
    `FRAUD_DETECTED` → "Credits couldn't be applied", no retry, no reason shown.
 
@@ -138,6 +144,35 @@ rejected, video failed (poll still completable).
 - Shell events: `networkChanged { online }` reloads an offline zone;
   `lifecycle { state: "foreground" | "background" }` pauses impressions and
   flushes events, as does the page being hidden.
+
+## Web loader
+
+- `@mobtale/microgig-sdk` ships as an ES module and an IIFE (`MobtaleSDK`)
+  that runs nothing on load. `init()` resolves with `{ ok }` or a code
+  (`INVALID_OPTIONS`, `NOT_IN_BROWSER`) and never rejects; calling it again
+  replaces the session, so a partner can pass a fresh token.
+- `showGigZone(container)` adds an iframe with `sandbox="allow-scripts
+allow-same-origin"`, `allow="autoplay; fullscreen"`, no referrer and a
+  minimum height, pointing at the Gig UI (`gigs.mobtale.com`, sandbox
+  `gigs.dev.mobtale.com`) with `?shellOrigin=`. Sandbox shows a "Sandbox"
+  watermark. It returns `{ isShown, destroy }`; before a successful `init()` it
+  shows nothing.
+- The bridge host accepts a message only from that frame's window and the Gig
+  UI's origin, and only the protocol v1 methods. Handler failures go back as a
+  coded error, never as a throw into the page.
+- `getSession` answers with the token, a device id kept in `localStorage`
+  (`dev_` and 32 hex characters), `platform: "web"`, the environment and the
+  placement. `refreshSession` calls the partner's `refreshSessionToken`.
+- `queueCompletion` stores the request in `localStorage` (one entry per
+  engagement, 24 h, at most 50). The loader sends queued completions with the
+  stored idempotency key on `init()` and when the browser comes back online;
+  401, 408, 429 and 5xx stay queued, anything else is dropped. The token is
+  never stored.
+- Host events through `on(type, listener)`: `sdkEvent` (the Gig UI's events,
+  plus `queued_completion_sent`), `backLockChanged`, `redemptionRequested`,
+  `closeRequested`. Listener errors are contained.
+- The loader sends `networkChanged` on online/offline and `lifecycle` when the
+  page is hidden or shown.
 
 ## Bridge protocol v1
 

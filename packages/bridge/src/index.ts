@@ -6,6 +6,7 @@ export { createRequest } from "./create-request.js";
 export { createResponse } from "./create-response.js";
 export { isBridgeName } from "./is-bridge-name.js";
 export { isShellToUiEvent } from "./is-shell-to-ui-event.js";
+export { isUiToShellMethod } from "./is-ui-to-shell-method.js";
 export { parseBridgeMessage } from "./parse-bridge-message.js";
 export { parseSessionPayload } from "./parse-session-payload.js";
 export { bridgeProtocolVersion } from "./protocol-version.js";

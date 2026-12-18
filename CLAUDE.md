@@ -29,8 +29,8 @@ npm run sync:spec   # copy ../mobtale-backend/api/openapi.yaml and regenerate ty
 npm run typecheck
 npm test
 npm run format
-npm run build        # hosted Gig UI (index.html) and the screens preview (preview.html)
-npm run check:size   # first-load budget, 150 KB gzipped by default
+npm run build        # hosted Gig UI, screens preview and the web loader (ES module and IIFE)
+npm run check:size   # Gig UI first load (150 KB) and web loader (100 KB), gzipped
 ```
 
 ## Targets
@@ -54,10 +54,12 @@ a warm config cache, video first frame < 1 s at 480p.
    from the session's environment, partner config for theme and credit name,
    impressions after 1 s at half visible, progress milestones, back lock,
    offline completion hand-off, events to the server and to the shell.
-3. `@mobtale/microgig-sdk` (web): `init()` idempotent and never rejects,
-   `showGigZone(element)`, iframe host, `postMessage` bridge with origin check,
-   config cache (1 h), offline completion queue (IndexedDB, 24 h), sandbox mode
-   with watermark, `on()` events for the host.
+3. `@mobtale/microgig-sdk` (web). Done: `init()` never rejects and can be
+   called again with a fresh token, `showGigZone(element)` in a sandboxed
+   iframe, bridge host that checks the frame and the Gig UI's origin, offline
+   completion queue (`localStorage`, 24 h, sent on reconnect and on init),
+   sandbox watermark, `on()` events for the host. Left: config cache (1 h) and
+   frame auto-resize.
 4. `examples/web-sample`: three-step integration against the sandbox API.
 5. Native shell for the first publisher's platform (Android or iOS), then React Native.
 6. Size and performance checks in CI (bundle budget).
