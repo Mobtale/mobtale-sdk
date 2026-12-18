@@ -21,4 +21,6 @@ export type GigUiCopy = {
   queued: Message;
   rejected: Record<RejectReason, Message>;
   close: string;
+  // Used only when the partner config could not be read.
+  creditNameFallback: string;
 };

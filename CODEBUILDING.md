@@ -25,8 +25,11 @@ Inside a package: `types/` for types, `components/` for UI, `state/` for state
 machines, `rules/` for pure decisions (error to state, milestones), `settings/`
 for defaults, `events/` for the event queue, `operations/` or `http/` for I/O,
 `ids/` for id helpers. In `gig-ui` also: `copy/` for user-facing words,
-`theme/` for partner theming, `video/` for media I/O, `styles/` for CSS, and
-`preview/` for the screens preview (never exported).
+`theme/` for partner theming, `video/` for media I/O, `styles/` for CSS,
+`shell/` for the UI end of the bridge, `app/` for the controller and startup
+that tie it all together, and `preview/` for the screens preview (never
+exported). `app/main.tsx` and `preview/main.tsx` are the only files that touch
+`window` or run on load; everything they call takes its browser APIs as options.
 
 ## 3. Naming over comments
 

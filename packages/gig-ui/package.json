@@ -8,11 +8,12 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
     "build": "vite build",
-    "preview": "vite",
+    "preview": "vite --open /preview.html",
     "check:size": "node ../../scripts/check-bundle-size.mjs dist"
   },
   "dependencies": {
     "@mobtale/api-client": "0.1.0",
+    "@mobtale/bridge": "0.1.0",
     "hls.js": "^1.7.5",
     "preact": "^11.3.0"
   },

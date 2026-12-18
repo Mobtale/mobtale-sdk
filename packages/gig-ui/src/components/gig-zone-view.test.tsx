@@ -1,3 +1,4 @@
+import type { VNode } from "preact";
 import { expect, it, vi } from "vitest";
 import { defaultGigUiCopy } from "../copy/default-gig-ui-copy.js";
 import { buttonsOf } from "../test/buttons-of.js";
@@ -33,4 +34,19 @@ it("retries from the error state", () => {
   const onRetry = vi.fn();
   buttonsOf(render({ kind: "error", code: "INTERNAL" }, onRetry))[0]?.press();
   expect(onRetry).toHaveBeenCalledOnce();
+});
+
+it("lets the caller watch each card by its delivery", () => {
+  const observeCard = vi.fn();
+  const zone = GigZoneView({
+    state: { kind: "populated", gigs: [testGig, otherGig] },
+    copy: defaultGigUiCopy,
+    creditName: "Coins",
+    onPlay: () => {},
+    onRetry: () => {},
+    observeCard,
+  }) as VNode<{ children: VNode<{ cardRef: (element: Element | null) => void }>[] }>;
+  const element = {} as Element;
+  zone.props.children[1]?.props.cardRef(element);
+  expect(observeCard).toHaveBeenCalledWith("dlv_2", element);
 });

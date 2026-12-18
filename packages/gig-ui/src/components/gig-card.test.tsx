@@ -13,3 +13,10 @@ it("shows the brand and reward and plays the gig on start", () => {
   buttonsOf(nodes)[0]?.press();
   expect(onPlay).toHaveBeenCalledWith(testGig);
 });
+
+it("hands its element to the caller so it can be watched", () => {
+  const cardRef = vi.fn();
+  const vnode = GigCard({ gig: testGig, copy: defaultGigUiCopy, creditName: "Coins", onPlay: () => {}, cardRef });
+  expect(vnode.type).toBe("article");
+  expect(vnode.ref).toBe(cardRef);
+});

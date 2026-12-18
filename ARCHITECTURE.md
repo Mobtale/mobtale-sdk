@@ -21,14 +21,14 @@ One UI codebase for every platform; UI changes ship without an SDK release.
 
 ## Packages
 
-| Package                                       | Status                                                            |
-| --------------------------------------------- | ----------------------------------------------------------------- |
-| `packages/api-client` (`@mobtale/api-client`) | Done                                                              |
-| `packages/bridge` (`@mobtale/bridge`)         | Done                                                              |
-| `packages/gig-ui` (`@mobtale/gig-ui`)         | State machines, event queue, screens and player done; wiring next |
-| `packages/web` (`@mobtale/microgig-sdk`)      | Next                                                              |
-| `examples/web-sample`                         | Planned                                                           |
-| Android / iOS / React Native shells           | After the first publisher is chosen                               |
+| Package                                       | Status                                                           |
+| --------------------------------------------- | ---------------------------------------------------------------- |
+| `packages/api-client` (`@mobtale/api-client`) | Done                                                             |
+| `packages/bridge` (`@mobtale/bridge`)         | Done                                                             |
+| `packages/gig-ui` (`@mobtale/gig-ui`)         | Done: screens, player and the hosted app wired to API and bridge |
+| `packages/web` (`@mobtale/microgig-sdk`)      | Next                                                             |
+| `examples/web-sample`                         | Planned                                                          |
+| Android / iOS / React Native shells           | After the first publisher is chosen                              |
 
 ## API contract
 
@@ -89,8 +89,8 @@ rejected, video failed (poll still completable).
 ## Gig UI screens
 
 - `GigZoneView` and `GigPlayerView` render every state above from props alone;
-  they hold no state and call nothing. The wiring (next) keeps the state with the
-  reducers and passes callbacks down.
+  they hold no state and call nothing. `GigUiController` keeps the state with
+  the reducers and `GigUiApp` passes its methods down.
 - Every word a user reads is in `GigUiCopy` (`defaultGigUiCopy`), so partners can
   override copy later without code changes. A fraud rejection has a title and no
   reason.
@@ -106,8 +106,38 @@ rejected, video failed (poll still completable).
   (`videoFailed`).
 - Animations use `transform` and `opacity` only and stop under
   `prefers-reduced-motion`.
-- `npm run build -w @mobtale/gig-ui` builds a preview page with every screen in
-  every state; `check:size` fails CI if the first load passes the budget.
+- `npm run build -w @mobtale/gig-ui` builds the hosted app (`index.html`) and a
+  preview page with every screen in every state (`preview.html`); `check:size`
+  measures the hosted app's first load and fails CI past the budget.
+
+## Hosted Gig UI
+
+- The loader opens `index.html?shellOrigin=<its origin>`. The UI only posts to
+  and accepts messages from the parent window at that origin (`https`, or
+  `http` on localhost); without one it renders nothing.
+- `startGigUi` asks the shell for `getSession`
+  (`{ sessionToken, deviceId, platform, environment, placementId }`). The API
+  host comes from the session's `environment` and the build
+  (`VITE_MOBTALE_SANDBOX_API_URL`, `VITE_MOBTALE_LIVE_API_URL`, defaulting to
+  the spec's servers), never from the shell, so a shell cannot send the token
+  elsewhere. If partner config fails the zone still runs with the default theme
+  and words.
+- `GigUiController` drives the flow above: `gig_zone_opened`, then
+  `gig_impression` once per delivery after `impressionVisibleMs` with at least
+  `impressionVisibleRatio` of the card on screen and the app in the foreground;
+  `gig_opened`, `gig_started`, `gig_progress` at each milestone, `gig_completed`,
+  `gig_abandoned` when closed before answering, and `error_occurred` with a
+  stage and code. Each goes to the event queue and, as a hint, to the shell
+  (`emitEvent`).
+- One answer sends one completion, whatever the number of taps. A completion
+  that is still retryable goes to the shell's `queueCompletion` with its
+  idempotency key; if the shell cannot take it, the player shows `rejected`.
+- `setBackLocked` is sent whenever the lock changes (video, question,
+  processing). `haptic` follows a verified completion. Results that arrive after
+  the player closed, or for an older zone load, are dropped.
+- Shell events: `networkChanged { online }` reloads an offline zone;
+  `lifecycle { state: "foreground" | "background" }` pauses impressions and
+  flushes events, as does the page being hidden.
 
 ## Bridge protocol v1
 
@@ -119,7 +149,8 @@ rejected, video failed (poll still completable).
 | `networkChanged`, `lifecycle`                                                                                                     | shell → UI |
 
 Anything else, any other version, or a malformed message is dropped. Responses
-reuse the request's `id`.
+reuse the request's `id`. The UI times out a request after `bridgeTimeoutMs`
+(5 s) and only acts on responses to requests it sent.
 
 ## Error handling
 

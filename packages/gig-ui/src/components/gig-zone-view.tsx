@@ -3,7 +3,7 @@ import { GigCard } from "./gig-card.js";
 import { ZoneMessage } from "./zone-message.js";
 import { ZoneSkeleton } from "./zone-skeleton.js";
 
-export function GigZoneView({ state, copy, creditName, onPlay, onRetry }: GigZoneViewProps) {
+export function GigZoneView({ state, copy, creditName, onPlay, onRetry, observeCard }: GigZoneViewProps) {
   switch (state.kind) {
     case "loading":
       return <ZoneSkeleton label={copy.zoneLoading} />;
@@ -11,7 +11,14 @@ export function GigZoneView({ state, copy, creditName, onPlay, onRetry }: GigZon
       return (
         <div class="mt-zone">
           {state.gigs.map((gig) => (
-            <GigCard key={gig.deliveryId} gig={gig} copy={copy} creditName={creditName} onPlay={onPlay} />
+            <GigCard
+              key={gig.deliveryId}
+              gig={gig}
+              copy={copy}
+              creditName={creditName}
+              onPlay={onPlay}
+              {...(observeCard ? { cardRef: (element: Element | null) => observeCard(gig.deliveryId, element) } : {})}
+            />
           ))}
         </div>
       );

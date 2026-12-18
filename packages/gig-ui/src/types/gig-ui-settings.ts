@@ -6,4 +6,7 @@ export type GigUiSettings = {
   impressionVisibleMs: number;
   progressMilestonesPct: readonly number[];
   preferredVideoHeightPx: number;
+  impressionVisibleRatio: number;
+  maxGigsPerRequest: number;
+  bridgeTimeoutMs: number;
 };

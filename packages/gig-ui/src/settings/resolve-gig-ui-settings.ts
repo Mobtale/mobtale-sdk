@@ -14,11 +14,21 @@ export function resolveGigUiSettings(overrides: Partial<GigUiSettings> = {}): Gi
     impressionVisibleMs: positiveInteger(overrides.impressionVisibleMs, defaults.impressionVisibleMs),
     progressMilestonesPct: milestones(overrides.progressMilestonesPct, defaults.progressMilestonesPct),
     preferredVideoHeightPx: positiveInteger(overrides.preferredVideoHeightPx, defaults.preferredVideoHeightPx),
+    impressionVisibleRatio: ratio(overrides.impressionVisibleRatio, defaults.impressionVisibleRatio),
+    maxGigsPerRequest: Math.min(
+      positiveInteger(overrides.maxGigsPerRequest, defaults.maxGigsPerRequest),
+      defaults.maxGigsPerRequest,
+    ),
+    bridgeTimeoutMs: positiveInteger(overrides.bridgeTimeoutMs, defaults.bridgeTimeoutMs),
   };
 }
 
 function positiveInteger(value: number | undefined, fallback: number): number {
   return value !== undefined && Number.isInteger(value) && value > 0 ? value : fallback;
+}
+
+function ratio(value: number | undefined, fallback: number): number {
+  return value !== undefined && Number.isFinite(value) && value > 0 && value <= 1 ? value : fallback;
 }
 
 function milestones(value: readonly number[] | undefined, fallback: readonly number[]): readonly number[] {
