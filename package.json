@@ -1,0 +1,23 @@
+{
+  "name": "mobtale-sdk",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "sync:spec": "node scripts/sync-spec.mjs",
+    "generate": "npm run generate --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "vitest run",
+    "build": "npm run build --workspaces --if-present",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.13.0",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  }
+}

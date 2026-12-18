@@ -1,0 +1,12 @@
+{
+  "name": "@mobtale/api-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "generate": "openapi-typescript openapi.yaml -o src/generated/schema.ts",
+    "typecheck": "tsc --noEmit -p ."
+  }
+}

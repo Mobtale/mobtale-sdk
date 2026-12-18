@@ -1,0 +1,100 @@
+# SDK architecture
+
+Full design doc with diagrams: https://claude.ai/artifact/V8mwXcdnhiKZwiTE4NS5xS
+
+## Shape
+
+```
+Host app
+ └─ Shell (what partners install: web loader now, Android/iOS later)
+     • init(), session token in memory, config cache, offline completion queue
+     • hosts the Gig UI in an iframe (web) or WebView (mobile)
+     • bridge host: allowlisted messages only, origin checked
+       │ JSON bridge (@mobtale/bridge, protocol v1)
+       └─ Hosted Gig UI (@mobtale/gig-ui, served from the Mobtale CDN)
+           • GigZone, GigPlayer, Wallet; all state machines; theming
+           • calls the Mobtale API through @mobtale/api-client
+           • event queue → POST /v1/events:batch and → host via the bridge
+```
+
+One UI codebase for every platform; UI changes ship without an SDK release.
+
+## Packages
+
+| Package                                       | Status                              |
+| --------------------------------------------- | ----------------------------------- |
+| `packages/api-client` (`@mobtale/api-client`) | Done                                |
+| `packages/bridge` (`@mobtale/bridge`)         | Done                                |
+| `packages/gig-ui` (`@mobtale/gig-ui`)         | Next                                |
+| `packages/web` (`@mobtale/microgig-sdk`)      | Next                                |
+| `examples/web-sample`                         | Planned                             |
+| Android / iOS / React Native shells           | After the first publisher is chosen |
+
+## API contract
+
+- Source of truth: `mobtale-backend/api/openapi.yaml`.
+- Copied to `packages/api-client/openapi.yaml`; types generated with
+  `openapi-typescript` into `src/generated/schema.ts`.
+- CI regenerates and fails if the committed types differ from the spec.
+
+## Partner integration
+
+```ts
+// 1. The partner backend calls POST /v1/sdk/sessions with its API secret
+//    and an opaque partnerUserRef, and hands the session token to the app.
+// 2. Init
+await MobtaleSDK.init({ placementId: "plc_123", sessionToken: await getTokenFromYourBackend() });
+// 3. Render
+MobtaleSDK.showGigZone(document.getElementById("earn"));
+```
+
+## Gig flow (SDK side)
+
+1. `GET /v1/partner/config` (cached for `cacheTtlSeconds`) → theme, credit name, caps.
+2. `POST /v1/ad-requests` → gigs with signed `deliveryId`, or `emptyReason`
+   (`NO_GIGS`, `DAILY_CAP_REACHED`, `PAUSED`) and `retryAt`.
+3. Card visible ≥ 1 s → `gig_impression` event.
+4. Play → `POST /v1/engagement-sessions` → `startToken` (server records start time).
+5. Progress events at 25/50/75/100%; back navigation locked during video and question.
+6. Answer → `POST /v1/engagements/{id}/complete` with a fresh idempotency key,
+   reused on every retry. Offline → queued, sent on reconnect within 24 h.
+7. `verified` → celebration screen with `creditsEarned` and `balanceCredits`.
+   `FRAUD_DETECTED` → "Credits couldn't be applied", no retry, no reason shown.
+
+## Component states
+
+GigZone: loading (skeletons), populated, empty, error, offline, daily cap reached, paused.
+
+GigPlayer: video loading, playing, question, processing, completed, queued,
+rejected, video failed (poll still completable).
+
+## Bridge protocol v1
+
+`{ v: 1, id, type: "request" | "response" | "event", name, payload, error? }`
+
+| Name                                                                                                                              | Direction  |
+| --------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `getSession`, `refreshSession`, `getConfig`, `emitEvent`, `queueCompletion`, `openRedemption`, `haptic`, `setBackLocked`, `close` | UI → shell |
+| `networkChanged`, `lifecycle`                                                                                                     | shell → UI |
+
+Anything else, any other version, or a malformed message is dropped. Responses
+reuse the request's `id`.
+
+## Error handling
+
+- `api-client` retries only retryable errors (max 3, full-jitter backoff from
+  1 s, cap 10 s, `Retry-After` honoured), with one request id across attempts.
+- Request timeout 8 s on 4G. Errors are `ApiError` with a stable `code`.
+- The UI maps every code to a user-facing state; developer messages never reach users.
+
+## Budgets (4G/5G, low-end Android baseline)
+
+| Metric                    | Budget           |
+| ------------------------- | ---------------- |
+| Host cold start impact    | 0 ms             |
+| `init()` warm cache (p75) | < 300 ms         |
+| Gig Zone first render     | < 600 ms         |
+| Video first frame (480p)  | < 1 s            |
+| Shell size per platform   | < 100 KB gzipped |
+| Gig UI first load         | < 150 KB gzipped |
+| Extra memory              | < 15 MB          |

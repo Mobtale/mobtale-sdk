@@ -1,0 +1,3278 @@
+openapi: 3.0.3
+info:
+  title: Mobtale API
+  version: 0.1.0
+  description: |
+    Pilot contract between the Mobtale SDK, partner backends and the Mobtale
+    backend. The backend decides everything billable; the SDK only displays
+    and reports.
+
+    Callers and authentication:
+    - Partner backend: `Authorization: Bearer <partner API secret>`. The secret
+      never leaves the partner's server. Each secret belongs to one publisher
+      app and one environment (sandbox or live).
+    - Mobtale admin: `Authorization: Bearer <admin token>` for the `/v1/admin`
+      routes that set up tenants. These routes are off unless the server has
+      an admin token configured.
+    - SDK: `Authorization: Bearer <session token>` from `POST /v1/sdk/sessions`.
+      Every SDK request also sends `X-SDK-Version`, `X-Platform` and
+      `X-Device-Id`. The first SDK call binds the device to the session; later
+      calls from another device get `SESSION_EXPIRED`.
+
+    Conventions:
+    - JSON field names are camelCase.
+    - Credits are whole numbers of the partner's credit. `valuePaise` in the
+      partner config says what one credit is worth. Money is never a float.
+    - Every error uses the `Error` body with a stable `code`. Retry only when
+      `retryable` is true (429, 502, 503, 504 and network errors).
+    - Calls that move money are safe to retry: a retry returns the original
+      result and never moves money twice.
+
+    Webhooks to partner backends (`engagement.verified`, `credits.issued`,
+    `credits.redeemed`, `campaign.paused`, `sdk.deprecated`) use the
+    `WebhookEvent` body. Each is signed with HMAC-SHA256 over
+    `<X-Mobtale-Timestamp>.<raw body>` and sent in `X-Mobtale-Signature`.
+    Partners should reject stale timestamps and deduplicate on
+    `X-Mobtale-Event-Id`.
+servers:
+  - url: https://api.mobtale.com
+    description: Live
+  - url: https://api.dev.mobtale.com
+    description: Sandbox (test keys, test gigs, no production data)
+tags:
+  - name: sessions
+  - name: config
+  - name: gigs
+  - name: credits
+  - name: redemptions
+  - name: events
+  - name: health
+  - name: partner
+  - name: admin
+paths:
+  /healthz:
+    get:
+      tags: [health]
+      operationId: getLiveness
+      summary: Process is up
+      security: []
+      responses:
+        "200":
+          description: Alive
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+  /readyz:
+    get:
+      tags: [health]
+      operationId: getReadiness
+      summary: Process can serve traffic (database reachable)
+      security: []
+      responses:
+        "200":
+          description: Ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /v1/sdk/sessions:
+    post:
+      tags: [sessions]
+      operationId: createSdkSession
+      summary: Create a short-lived SDK session for one partner user
+      description: |
+        Called by the partner backend. The token is scoped to the partner,
+        the user and the environment (sandbox or live), and is held only in
+        the SDK's memory.
+      security:
+        - partnerSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSdkSessionRequest"
+      responses:
+        "201":
+          description: Session created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SdkSession"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/partner/config:
+    get:
+      tags: [config]
+      operationId: getPartnerConfig
+      summary: Theme, credit, caps and SDK version floor for this partner
+      description: Edge-cached. The SDK caches it for `cacheTtlSeconds`.
+      security:
+        - sdkSession: []
+      parameters:
+        - $ref: "#/components/parameters/SdkVersion"
+        - $ref: "#/components/parameters/Platform"
+        - $ref: "#/components/parameters/DeviceId"
+      responses:
+        "200":
+          description: Partner config
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartnerConfig"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/ad-requests:
+    post:
+      tags: [gigs]
+      operationId: createAdRequest
+      summary: Eligible gigs for a placement and the session's user
+      description: |
+        Each gig carries a signed `deliveryId` bound to this user, partner and
+        placement. When there is nothing to show, `gigs` is empty and
+        `emptyReason` says why; this is not an error.
+
+        Gigs come best first: the highest price, then the campaign that has
+        spent the smallest share of its daily budget. A campaign with a daily
+        budget is offered only while its spend today stays within its pace
+        for the time of day, plus a configured slack. Every request and every
+        gig offered is logged with the price and reward at that moment.
+
+        An offered live gig holds its price against the campaign's budget
+        until the delivery is completed or expires, so the same money is never
+        offered twice. Asking again while a delivery is open returns the same
+        `deliveryId`, at the price and reward first shown. Sandbox sessions
+        hold nothing and are not paced.
+
+        Brands the publisher blocks are never offered. A user may complete
+        each campaign a configured number of times a day; once they have
+        completed the partner's daily number of gigs, `gigs` is empty with
+        `DAILY_CAP_REACHED` and `retryAt` at the start of the next day. While
+        Mobtale has paused all delivery, `gigs` is empty with `PAUSED`. Past
+        the per-user request limit the answer is 429 `RATE_LIMITED` with
+        `Retry-After`.
+
+        A placement that is unknown or belongs to another app is 404
+        `NOT_FOUND`. The server may return fewer gigs than `maxGigs`, up to
+        its configured limit. The endpoint is served only when the server has
+        a delivery signing key configured.
+      security:
+        - sdkSession: []
+      parameters:
+        - $ref: "#/components/parameters/SdkVersion"
+        - $ref: "#/components/parameters/Platform"
+        - $ref: "#/components/parameters/DeviceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdRequest"
+      responses:
+        "200":
+          description: Gigs to show, possibly none
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/engagement-sessions:
+    post:
+      tags: [gigs]
+      operationId: createEngagementSession
+      summary: Record that the user started a gig and get a start token
+      description: |
+        The server records the start time it uses for the duration check.
+        Starting the same delivery again returns the existing engagement with
+        200 instead of 201.
+      security:
+        - sdkSession: []
+      parameters:
+        - $ref: "#/components/parameters/SdkVersion"
+        - $ref: "#/components/parameters/Platform"
+        - $ref: "#/components/parameters/DeviceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEngagementSessionRequest"
+      responses:
+        "200":
+          description: This delivery was already started; the original engagement
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EngagementSession"
+        "201":
+          description: Engagement started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EngagementSession"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/engagements/{engagementId}/complete:
+    post:
+      tags: [gigs]
+      operationId: completeEngagement
+      summary: Submit a completion; the server verifies it and issues credits
+      description: |
+        Credits are issued only if every server check passes. One engagement
+        pays at most once: a retry (for example from the offline queue)
+        returns the original result. A rejected completion returns
+        `FRAUD_DETECTED` with no reason; the reason is logged server-side
+        only. The start token stays valid for 24 hours so queued completions
+        are still accepted.
+      security:
+        - sdkSession: []
+      parameters:
+        - $ref: "#/components/parameters/EngagementId"
+        - $ref: "#/components/parameters/SdkVersion"
+        - $ref: "#/components/parameters/Platform"
+        - $ref: "#/components/parameters/DeviceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompleteEngagementRequest"
+      responses:
+        "200":
+          description: Completion verified and credits issued (or a replay of that result)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EngagementCompletion"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/credits/balance:
+    get:
+      tags: [credits]
+      operationId: getCreditBalance
+      summary: The user's credit balance with this partner
+      description: |
+        The SDK calls it with a session token. A partner backend calls it with
+        its secret and `partnerUserRef`. A user the partner has never sent
+        has a zero balance.
+      security:
+        - sdkSession: []
+        - partnerSecret: []
+      parameters:
+        - $ref: "#/components/parameters/PartnerUserRefQuery"
+        - $ref: "#/components/parameters/OptionalSdkVersion"
+      responses:
+        "200":
+          description: Balance
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreditBalance"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/credits/transactions:
+    get:
+      tags: [credits]
+      operationId: listCreditTransactions
+      summary: Wallet history, newest first
+      security:
+        - sdkSession: []
+        - partnerSecret: []
+      parameters:
+        - $ref: "#/components/parameters/PartnerUserRefQuery"
+        - $ref: "#/components/parameters/OptionalSdkVersion"
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          description: "`nextCursor` from the previous page."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of history
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreditTransactionPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/redemptions:
+    post:
+      tags: [redemptions]
+      operationId: createRedemption
+      summary: Reserve credits against a partner order
+      description: |
+        The partner's `orderRef` is the idempotency key: the same order with
+        the same amount returns the existing redemption with 200; the same
+        order with another amount returns `IDEMPOTENCY_CONFLICT`. Reserved
+        credits are released automatically at `expiresAt` unless confirmed.
+      security:
+        - partnerSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRedemptionRequest"
+      responses:
+        "200":
+          description: This order was already reserved; the original redemption
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Redemption"
+        "201":
+          description: Credits reserved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Redemption"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/redemptions/{redemptionId}/confirm:
+    post:
+      tags: [redemptions]
+      operationId: confirmRedemption
+      summary: Spend the reserved credits (order placed)
+      description: Confirming a confirmed redemption returns it unchanged.
+      security:
+        - partnerSecret: []
+      parameters:
+        - $ref: "#/components/parameters/RedemptionId"
+      responses:
+        "200":
+          description: Redemption confirmed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Redemption"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/redemptions/{redemptionId}/cancel:
+    post:
+      tags: [redemptions]
+      operationId: cancelRedemption
+      summary: Release the reserved credits (order abandoned)
+      description: Cancelling a cancelled or expired redemption returns it unchanged.
+      security:
+        - partnerSecret: []
+      parameters:
+        - $ref: "#/components/parameters/RedemptionId"
+      responses:
+        "200":
+          description: Redemption cancelled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Redemption"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/events:batch:
+    post:
+      tags: [events]
+      operationId: ingestEventBatch
+      summary: Analytics events from the SDK, batched
+      description: |
+        Events are analytics only: none of them is trusted for credits or
+        billing, which verification decides on the server.
+
+        Deduplicated on the session and `sequence`: an event whose sequence
+        this session already sent, in this batch or an earlier one, is
+        counted in `duplicates` and not stored again, so a batch whose reply
+        was lost can be resent as is. The first event sent with a sequence is
+        the one kept.
+
+        The batch is all or nothing. One invalid event refuses the whole batch
+        with 400, and the message names it, as in `events[2]: name is not a
+        known event`. Nothing is stored, so fix it and resend.
+
+        A `deliveryId` links the event to its gig only when this server signed
+        it for this session's user, expired or not. Any other `deliveryId`
+        keeps the event without the link.
+
+        Each session may send a limited number of events a minute; past it the
+        batch gets 429 `RATE_LIMITED` with `Retry-After`, and nothing is stored.
+      security:
+        - sdkSession: []
+      parameters:
+        - $ref: "#/components/parameters/SdkVersion"
+        - $ref: "#/components/parameters/Platform"
+        - $ref: "#/components/parameters/DeviceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EventBatch"
+      responses:
+        "202":
+          description: Batch accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventBatchResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/partner/me:
+    get:
+      tags: [partner]
+      operationId: getPartnerIdentity
+      summary: Which publisher, app and environment this API secret belongs to
+      description: Lets a partner check its secret works before going further.
+      security:
+        - partnerSecret: []
+      responses:
+        "200":
+          description: The secret's owner
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartnerIdentity"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/partner/webhook-endpoint:
+    get:
+      tags: [partner]
+      operationId: getPartnerWebhookEndpoint
+      summary: Where this partner's webhooks go
+      description: |
+        The publisher's endpoint for the API secret's environment, without its
+        signing secret. Every app of one publisher shares it. Only served when
+        webhooks are on; otherwise 404.
+      security:
+        - partnerSecret: []
+      responses:
+        "200":
+          description: The endpoint
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookEndpoint"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      tags: [partner]
+      operationId: setPartnerWebhookEndpoint
+      summary: Point this partner's webhooks at a URL
+      description: |
+        Replaces the publisher's endpoint for the API secret's environment;
+        webhooks not yet sent go to the new URL. A new `signingSecret` is
+        shown in this response only, so the old one stops working. The URL
+        follows the same rules as the admin route. Only served when webhooks
+        are on; otherwise 404.
+      security:
+        - partnerSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetPartnerWebhookEndpointRequest"
+      responses:
+        "200":
+          description: Endpoint set; `signingSecret` is shown only now
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IssuedWebhookEndpoint"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/dashboard/me:
+    get:
+      tags: [admin]
+      operationId: getDashboardMe
+      summary: Who a dashboard token belongs to
+      description: |
+        Any dashboard user, of any role, or the bootstrap admin token. A
+        brand user is tied to `brandId` and a publisher user to
+        `publisherId`; the bootstrap token reads as the super admin
+        `bootstrap`.
+      security:
+        - adminToken: []
+      responses:
+        "200":
+          description: The caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardActor"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/dashboard/campaigns:
+    get:
+      tags: [admin]
+      operationId: listDashboardCampaigns
+      summary: The campaigns a brand or super admin may see, newest first
+      description: |
+        A brand user sees only its own brand's campaigns, each with its
+        budget and spend; `brandId` is ignored for it. A super admin sees
+        every brand's and may pick one with `brandId`. Publisher users get
+        `FORBIDDEN`.
+      security:
+        - adminToken: []
+      parameters:
+        - name: brandId
+          in: query
+          description: Super admins only; a brand user always gets its own brand.
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/CampaignStatus"
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of campaigns
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCampaignPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/dashboard/reports/events:
+    get:
+      tags: [admin]
+      operationId: getDashboardEventSummaries
+      summary: Daily event summaries, limited to what the caller's role may see
+      description: |
+        The same rows as `GET /v1/admin/reports/events`, scoped by the
+        caller's role. A brand user gets only the rows of its own campaigns,
+        so events with no campaign, such as `sdk_initialized`, never show.
+        A publisher user gets only its own apps' rows. Neither can widen its
+        scope with `brandId` or `publisherId`: the caller's own brand or
+        publisher replaces them. A super admin sees every row and may use
+        both.
+
+        The worker rebuilds the rows every few minutes (5 unless
+        configured). `users` and `sessions` are distinct within the row's
+        day, so they cannot be summed across days or rows.
+      security:
+        - adminToken: []
+      parameters:
+        - $ref: "#/components/parameters/SummaryFrom"
+        - $ref: "#/components/parameters/SummaryTo"
+        - $ref: "#/components/parameters/SummaryBrandId"
+        - $ref: "#/components/parameters/SummaryPublisherId"
+        - $ref: "#/components/parameters/SummaryAppId"
+        - $ref: "#/components/parameters/SummaryCampaignId"
+        - $ref: "#/components/parameters/SummaryEnvironment"
+      responses:
+        "200":
+          description: The summaries the caller may see, possibly none
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventSummaries"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/dashboard/reports/events/export:
+    get:
+      tags: [admin]
+      operationId: exportDashboardEventSummaries
+      summary: The caller's daily event summaries as a CSV file
+      description: |
+        The same rows, scope and filters as `GET /v1/dashboard/reports/events`,
+        as a CSV file named `events-<from>-<to>.csv`. The first line names
+        the columns: `day,publisherId,appId,environment,campaignId,name,events,users,sessions`.
+        `campaignId` is empty for events with no campaign. Errors are JSON,
+        as on every other route.
+      security:
+        - adminToken: []
+      parameters:
+        - $ref: "#/components/parameters/SummaryFrom"
+        - $ref: "#/components/parameters/SummaryTo"
+        - $ref: "#/components/parameters/SummaryBrandId"
+        - $ref: "#/components/parameters/SummaryPublisherId"
+        - $ref: "#/components/parameters/SummaryAppId"
+        - $ref: "#/components/parameters/SummaryCampaignId"
+        - $ref: "#/components/parameters/SummaryEnvironment"
+      responses:
+        "200":
+          description: The summaries as CSV, a header line and one line per row
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            text/csv:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/dashboard/earnings:
+    get:
+      tags: [admin]
+      operationId: getDashboardEarnings
+      summary: What Mobtale owes the caller's publisher and has paid it
+      description: |
+        Publisher users only, for their own publisher; the same figures as
+        `GET /v1/admin/publishers/{publisherId}/payable`. Other roles get
+        `FORBIDDEN`; a super admin uses the admin route instead.
+      security:
+        - adminToken: []
+      responses:
+        "200":
+          description: The publisher's earnings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublisherPayable"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/admin/dashboard-users:
+    post:
+      tags: [admin]
+      operationId: createDashboardUser
+      summary: Add a dashboard user and issue its token
+      description: |
+        The response holds the only copy of `token`; Mobtale keeps its hash.
+        A `brand` user names `brandId`, a `publisher` user `publisherId`, a
+        `super_admin` neither. Only super admins may use `/v1/admin` routes.
+      security:
+        - adminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDashboardUserRequest"
+      responses:
+        "201":
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IssuedDashboardUser"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/AuditUnavailable"
+    get:
+      tags: [admin]
+      operationId: listDashboardUsers
+      summary: List dashboard users, disabled ones too
+      security:
+        - adminToken: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: after
+          in: query
+          description: "`nextAfter` from the previous page."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page, in id order
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardUserPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/admin/dashboard-users/{userId}/disable:
+    post:
+      tags: [admin]
+      operationId: disableDashboardUser
+      summary: Turn a dashboard user's token off
+      description: The token stops working at once. Disabling twice keeps the first time.
+      security:
+        - adminToken: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: Disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardUser"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/AuditUnavailable"
+
+  /v1/admin/audit-log:
+    get:
+      tags: [admin]
+      operationId: listAuditLog
+      summary: Every admin change, newest first
+      description: |
+        Each change through a `/v1/admin` route (any method but GET) is
+        written here before it runs, with who made it, the route and its
+        path values, never the request body. `status` is set once the change
+        finishes and is absent while it runs or if it never finished.
+      security:
+        - adminToken: []
+      parameters:
+        - name: actorId
+          in: query
+          description: Only this dashboard user's changes, or `bootstrap`.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: before
+          in: query
+          description: "`nextBefore` from the previous page."
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/admin/emergency-stop:
+    get:
+      tags: [admin]
+      operationId: getEmergencyStop
+      summary: Whether gig delivery is stopped
+      security:
+        - adminToken: []
+      responses:
+        "200":
+          description: The active stop, or the last one cleared
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmergencyStopState"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [admin]
+      operationId: startEmergencyStop
+      summary: Stop all gig delivery now
+      description: |
+        Until cleared, every ad request returns no gigs with `PAUSED`.
+        Engagements already started can still complete and pay. If a stop is
+        already active it is returned unchanged with 200.
+      security:
+        - adminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StartEmergencyStopRequest"
+      responses:
+        "201":
+          description: Delivery stopped by this request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmergencyStopState"
+        "200":
+          description: A stop was already active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmergencyStopState"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/AuditUnavailable"
+
+  /v1/admin/emergency-stop/clear:
+    post:
+      tags: [admin]
+      operationId: clearEmergencyStop
+      summary: Let gigs serve again
+      description: Clearing with no active stop changes nothing.
+      security:
+        - adminToken: []
+      responses:
+        "200":
+          description: Delivery is on
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmergencyStopState"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/AuditUnavailable"
+
+  /v1/admin/brands:
+    post:
+      tags: [admin]
+      operationId: createBrand
+      summary: Add an advertiser brand
+      security:
+        - adminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBrandRequest"
+      responses:
+        "201":
+          description: Brand created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminBrand"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "503":
+          $ref: "#/components/responses/AuditUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/admin/publishers:
+    post:
+      tags: [admin]
+      operationId: createPublisher
+      summary: Add a publisher (the company whose apps show gigs)
+      security:
+        - adminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePublisherRequest"
+      responses:
+        "201":
+          description: Publisher created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Publisher"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "503":
+          $ref: "#/components/responses/AuditUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/admin/publishers/{publisherId}/apps:
+    post:
+      tags: [admin]
+      operationId: createApp
+      summary: Add an app to a publisher
+      security:
+        - adminToken: []
+      parameters:
+        - $ref: "#/components/parameters/PublisherId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAppRequest"
+      responses:
+        "201":
+          description: App created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/App"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "503":
+          $ref: "#/components/responses/AuditUnavailable"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/admin/publishers/{publisherId}/blocked-brands:
+    get:
+      tags: [admin]
+      operationId: listBlockedBrands
+      summary: Brands this publisher does not want shown in its apps
+      security:
+        - adminToken: []
+      parameters:
+        - $ref: "#/components/parameters/PublisherId"
+      responses:
+        "200":
+          description: Blocked brands, sorted by id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlockedBrands"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/admin/publishers/{publisherId}/blocked-brands/{brandId}:
+    put:
+      tags: [admin]
+      operationId: blockBrand
+      summary: Keep a brand's gigs out of this publisher's apps
+      description: |
+        Takes effect on the next ad request. Blocking a brand that is already
+        blocked changes nothing.
+      security:
+        - adminToken: []
+      parameters:
+        - $ref: "#/components/parameters/PublisherId"
+        - $ref: "#/components/parameters/BrandId"
+      responses:
+        "200":
+          description: Blocked brands after the change
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlockedBrands"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "503":
+          $ref: "#/components/responses/AuditUnavailable"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [admin]
+      operationId: unblockBrand
+      summary: Let a brand's gigs back into this publisher's apps
+      description: Unblocking a brand that is not blocked changes nothing.
+      security:
+        - adminToken: []
+      parameters:
+        - $ref: "#/components/parameters/PublisherId"
+        - $ref: "#/components/parameters/BrandId"
+      responses:
+        "200":
+          description: Blocked brands after the change
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlockedBrands"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "503":
+          $ref: "#/components/responses/AuditUnavailable"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/admin/apps/{appId}/placements:
+    post:
+      tags: [admin]
+      operationId: createPlacement
+      summary: Add a placement (a spot in the app where gigs show)
+      security:
+        - adminToken: []
+      parameters:
+        - $ref: "#/components/parameters/AppId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePlacementRequest"
+      responses:
+        "201":
+          description: Placement created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPlacement"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "503":
+          $ref: "#/components/responses/AuditUnavailable"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/admin/apps/{appId}/api-credentials:
+    post:
+      tags: [admin]
+      operationId: issueApiCredential
+      summary: Issue an API secret for an app and environment
+      description: The secret is returned once, in this response only. Mobtale stores only a hash, so a lost secret is replaced, never recovered.
+      security:
+        - adminToken: []
+      parameters:
+        - $ref: "#/components/parameters/AppId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IssueApiCredentialRequest"
+      responses:
+        "201":
+          description: Credential issued; `secret` is shown only now
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IssuedApiCredential"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "503":
+          $ref: "#/components/responses/AuditUnavailable"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/admin/publishers/{publisherId}/webhook-endpoints:
+    post:
+      tags: [admin]
+      operationId: setWebhookEndpoint
+      summary: Point a publisher's webhooks for one environment at a URL
+      description: |
+        Replaces the publisher's endpoint for that environment; webhooks not
+        yet sent go to the new URL. `signingSecret` signs every webhook to
+        this endpoint and is shown in this response only. Only served when
+        webhooks are on (a signing key is set); otherwise 404.
+      security:
+        - adminToken: []
+      parameters:
+        - $ref: "#/components/parameters/PublisherId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetWebhookEndpointRequest"
+      responses:
+        "201":
+          description: Endpoint set; `signingSecret` is shown only now
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IssuedWebhookEndpoint"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "503":
+          $ref: "#/components/responses/AuditUnavailable"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/admin/api-credentials/{credentialId}/revoke:
+    post:
+      tags: [admin]
+      operationId: revokeApiCredential
+      summary: Revoke an API secret
+      description: Takes effect on the next request. Revoking a revoked credential returns it unchanged.
+      security:
+        - adminToken: []
+      parameters:
+        - $ref: "#/components/parameters/CredentialId"
+      responses:
+        "200":
+          description: Credential revoked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiCredential"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "503":
+          $ref: "#/components/responses/AuditUnavailable"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/admin/campaigns:
+    post:
+      tags: [admin]
+      operationId: createCampaign
+      summary: Create a draft campaign for a brand
+      description: |
+        A campaign starts as `draft` with no budget. Fund it, then approve it.
+        The user reward (`rewardCredits` times the value of one credit) must
+        be below `pricePaise`, so every engagement leaves something for the
+        publisher and Mobtale. Every placement must accept the campaign's
+        `gigType`; an unknown placement is `NOT_FOUND`.
+      security:
+        - adminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCampaignRequest"
+      responses:
+        "201":
+          description: Campaign created as a draft
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCampaign"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "503":
+          $ref: "#/components/responses/AuditUnavailable"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    get:
+      tags: [admin]
+      operationId: listCampaigns
+      summary: List campaigns, newest first
+      description: |
+        Each item carries its remaining budget and today's spend, like
+        `getCampaign`. Without `limit` a page holds the server's default
+        (20 unless configured); a larger `limit` is cut to the server's
+        maximum (100 unless configured).
+      security:
+        - adminToken: []
+      parameters:
+        - name: brandId
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/CampaignStatus"
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`nextCursor` from the previous page."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of campaigns
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCampaignPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/admin/campaigns/{campaignId}:
+    get:
+      tags: [admin]
+      operationId: getCampaign
+      summary: Show a campaign with its status and remaining budget
+      security:
+        - adminToken: []
+      parameters:
+        - $ref: "#/components/parameters/CampaignId"
+      responses:
+        "200":
+          description: The campaign
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCampaign"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/admin/campaigns/{campaignId}/fund:
+    post:
+      tags: [admin]
+      operationId: fundCampaign
+      summary: Move money from the brand into the campaign budget
+      description: |
+        Posts one ledger transaction: brand cash down, campaign budget up.
+        Retrying with the same `idempotencyKey` and amount returns the
+        campaign without moving money again; the same key with another amount
+        is `IDEMPOTENCY_CONFLICT`. An ended campaign cannot be funded
+        (`CAMPAIGN_STATE_CONFLICT`).
+      security:
+        - adminToken: []
+      parameters:
+        - $ref: "#/components/parameters/CampaignId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FundCampaignRequest"
+      responses:
+        "200":
+          description: Funded; `budgetPaise` shows the new budget
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCampaign"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "503":
+          $ref: "#/components/responses/AuditUnavailable"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/admin/campaigns/{campaignId}/approve:
+    post:
+      tags: [admin]
+      operationId: approveCampaign
+      summary: Approve a draft campaign so it can serve
+      description: |
+        Moves `draft` to `active`. Needs a budget of at least one engagement price (`BUDGET_EXHAUSTED` otherwise).
+        Any other starting status is `CAMPAIGN_STATE_CONFLICT`.
+      security:
+        - adminToken: []
+      parameters:
+        - $ref: "#/components/parameters/CampaignId"
+      responses:
+        "200":
+          description: The campaign with its new status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCampaign"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "503":
+          $ref: "#/components/responses/AuditUnavailable"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/admin/campaigns/{campaignId}/pause:
+    post:
+      tags: [admin]
+      operationId: pauseCampaign
+      summary: Pause an active campaign
+      description: |
+        Moves `active` to `paused`.
+        Any other starting status is `CAMPAIGN_STATE_CONFLICT`.
+      security:
+        - adminToken: []
+      parameters:
+        - $ref: "#/components/parameters/CampaignId"
+      responses:
+        "200":
+          description: The campaign with its new status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCampaign"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "503":
+          $ref: "#/components/responses/AuditUnavailable"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/admin/campaigns/{campaignId}/resume:
+    post:
+      tags: [admin]
+      operationId: resumeCampaign
+      summary: Resume a paused campaign
+      description: |
+        Moves `paused` to `active`. Needs a budget of at least one engagement price (`BUDGET_EXHAUSTED` otherwise).
+        Any other starting status is `CAMPAIGN_STATE_CONFLICT`.
+      security:
+        - adminToken: []
+      parameters:
+        - $ref: "#/components/parameters/CampaignId"
+      responses:
+        "200":
+          description: The campaign with its new status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCampaign"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "503":
+          $ref: "#/components/responses/AuditUnavailable"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/admin/campaigns/{campaignId}/end:
+    post:
+      tags: [admin]
+      operationId: endCampaign
+      summary: End a campaign for good
+      description: |
+        Moves `draft`, `active` or `paused` to `ended`. Ending is final.
+        Whatever is left of the budget goes back to the brand in the same
+        database transaction, and `refundedAt` is set: the campaign is ended
+        and refunded, or neither. The worker also ends campaigns whose
+        `endsAt` has passed, the same way.
+        Any other starting status is `CAMPAIGN_STATE_CONFLICT`.
+      security:
+        - adminToken: []
+      parameters:
+        - $ref: "#/components/parameters/CampaignId"
+      responses:
+        "200":
+          description: The campaign with its new status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCampaign"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "503":
+          $ref: "#/components/responses/AuditUnavailable"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/admin/engagements/{engagementId}/reverse:
+    post:
+      tags: [admin]
+      operationId: reverseEngagement
+      summary: Take back what a verified engagement paid
+      description: |
+        For fraud, a brand's refund or a mistake. Posts one ledger
+        transaction, the exact opposite of the engagement's payment: the
+        user's credits, the publisher's and Mobtale's shares come out and the
+        price goes back into the campaign's budget. The engagement stays
+        `verified` and records when and why. Reversing an engagement already
+        reversed returns that first reversal, whatever `reason` is sent.
+        Refused when the engagement is not verified
+        (`ENGAGEMENT_NOT_VERIFIED`), when the user has already spent or
+        reserved the credits (`INSUFFICIENT_CREDITS`), or when an account it
+        paid no longer holds its share, for example a publisher already paid
+        out (`REVERSAL_NOT_COVERED`). Sends no webhook.
+      security:
+        - adminToken: []
+      parameters:
+        - $ref: "#/components/parameters/EngagementId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReverseEngagementRequest"
+      responses:
+        "200":
+          description: Reversed, now or by an earlier request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EngagementReversal"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "503":
+          $ref: "#/components/responses/AuditUnavailable"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/admin/publishers/{publisherId}/payable:
+    get:
+      tags: [admin]
+      operationId: getPublisherPayable
+      summary: What Mobtale owes a publisher now and has paid it so far
+      description: |
+        Owed is what the publisher's users redeemed with it plus its share of
+        engagement prices, less what was paid out.
+      security:
+        - adminToken: []
+      parameters:
+        - $ref: "#/components/parameters/PublisherId"
+      responses:
+        "200":
+          description: The publisher's payable and paid out totals
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublisherPayable"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/admin/publishers/{publisherId}/payouts:
+    post:
+      tags: [admin]
+      operationId: createPublisherPayout
+      summary: Record money sent to a publisher
+      description: |
+        Call this after the transfer has gone out. Posts one ledger
+        transaction into the publisher's settlement account, taken first out
+        of what its users redeemed and then out of its revenue share, which is
+        kept longest because a reversal takes its share back from there. `payoutRef` is
+        the transfer's own reference (a bank or UPI reference): sending the
+        same reference and amount again returns the first payout with 200;
+        the same reference with another amount is `IDEMPOTENCY_CONFLICT`. A
+        payout larger than what is owed now is `PAYOUT_EXCEEDS_PAYABLE` and
+        records nothing. Once the revenue share is paid out, an engagement's
+        payment can no longer be reversed (`REVERSAL_NOT_COVERED`).
+      security:
+        - adminToken: []
+      parameters:
+        - $ref: "#/components/parameters/PublisherId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePayoutRequest"
+      responses:
+        "201":
+          description: Recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublisherPayout"
+        "200":
+          description: Already recorded with this reference and amount
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublisherPayout"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "503":
+          $ref: "#/components/responses/AuditUnavailable"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /v1/admin/reports/events:
+    get:
+      tags: [admin]
+      operationId: getEventSummaries
+      summary: Daily summaries of SDK events, for reporting
+      description: |
+        One row per day, publisher, app, environment, campaign and event name.
+        The worker builds the rows from stored events every few minutes
+        (5 unless configured), so the newest events can take that long to
+        show. A day is counted by when the server received each event, in
+        the business time zone (Asia/Kolkata unless configured), because the
+        SDK's clock is not trusted.
+
+        `campaignId` is set only for events linked to one of that campaign's
+        deliveries; other events, such as `sdk_initialized`, have none.
+        `brandId` keeps only the rows of that brand's campaigns.
+        `users` and `sessions` are distinct within the row's day, so they
+        cannot be summed across days or rows. Summaries outlive the raw
+        events, which are deleted after the retention period.
+
+        `from` and `to` are dates, both included, and may span at most the
+        server's limit (92 days unless configured). Rows are ordered by day,
+        then publisher, app, environment, campaign and name.
+      security:
+        - adminToken: []
+      parameters:
+        - $ref: "#/components/parameters/SummaryFrom"
+        - $ref: "#/components/parameters/SummaryTo"
+        - $ref: "#/components/parameters/SummaryBrandId"
+        - $ref: "#/components/parameters/SummaryPublisherId"
+        - $ref: "#/components/parameters/SummaryAppId"
+        - $ref: "#/components/parameters/SummaryCampaignId"
+        - $ref: "#/components/parameters/SummaryEnvironment"
+      responses:
+        "200":
+          description: The summaries for the range, possibly none
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventSummaries"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/AdminUnauthorized"
+        "403":
+          $ref: "#/components/responses/AdminForbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+components:
+  securitySchemes:
+    adminToken:
+      type: http
+      scheme: bearer
+      description: |
+        The bootstrap admin token (`MOBTALE_ADMIN_TOKEN`), which acts as a
+        super admin, or a dashboard user's token (`mdt_...`). Internal only.
+    partnerSecret:
+      type: http
+      scheme: bearer
+      description: Partner API secret. Server-to-server only.
+    sdkSession:
+      type: http
+      scheme: bearer
+      description: Session token from `POST /v1/sdk/sessions`, valid about 15 minutes.
+
+  parameters:
+    SummaryFrom:
+      name: from
+      in: query
+      required: true
+      description: First day, included, in the business time zone.
+      schema:
+        type: string
+        format: date
+    SummaryTo:
+      name: to
+      in: query
+      required: true
+      description: Last day, included. The range may span at most the server's limit (92 days unless configured).
+      schema:
+        type: string
+        format: date
+    SummaryBrandId:
+      name: brandId
+      in: query
+      description: Only the rows of this brand's campaigns.
+      schema:
+        type: string
+    SummaryPublisherId:
+      name: publisherId
+      in: query
+      schema:
+        type: string
+    SummaryAppId:
+      name: appId
+      in: query
+      schema:
+        type: string
+    SummaryCampaignId:
+      name: campaignId
+      in: query
+      schema:
+        type: string
+    SummaryEnvironment:
+      name: environment
+      in: query
+      schema:
+        $ref: "#/components/schemas/Environment"
+    PublisherId:
+      name: publisherId
+      in: path
+      required: true
+      schema:
+        type: string
+    BrandId:
+      name: brandId
+      in: path
+      required: true
+      schema:
+        type: string
+    AppId:
+      name: appId
+      in: path
+      required: true
+      schema:
+        type: string
+    CampaignId:
+      name: campaignId
+      in: path
+      required: true
+      schema:
+        type: string
+    CredentialId:
+      name: credentialId
+      in: path
+      required: true
+      schema:
+        type: string
+    SdkVersion:
+      name: X-SDK-Version
+      in: header
+      required: true
+      schema:
+        type: string
+        example: 1.0.0
+    OptionalSdkVersion:
+      name: X-SDK-Version
+      in: header
+      description: Required when the caller is the SDK.
+      schema:
+        type: string
+    Platform:
+      name: X-Platform
+      in: header
+      required: true
+      schema:
+        $ref: "#/components/schemas/Platform"
+    DeviceId:
+      name: X-Device-Id
+      in: header
+      required: true
+      description: Hashed device fingerprint. Never raw hardware identifiers.
+      schema:
+        type: string
+        maxLength: 128
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema:
+        type: string
+    EngagementId:
+      name: engagementId
+      in: path
+      required: true
+      schema:
+        type: string
+    RedemptionId:
+      name: redemptionId
+      in: path
+      required: true
+      schema:
+        type: string
+    PartnerUserRefQuery:
+      name: partnerUserRef
+      in: query
+      description: Required for partner backend calls; ignored for SDK calls.
+      schema:
+        $ref: "#/components/schemas/PartnerUserRef"
+
+  responses:
+    AdminUnauthorized:
+      description: Missing or wrong admin token (`INVALID_ADMIN_TOKEN`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AdminForbidden:
+      description: The dashboard user's role may not use this route (`FORBIDDEN`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AuditUnavailable:
+      description: |
+        The audit log could not be written, so nothing was changed
+        (`AUDIT_UNAVAILABLE`); retryable
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    BadRequest:
+      description: The request is malformed (`INVALID_REQUEST`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: Bad secret (`INVALID_API_SECRET`) or expired token (`SESSION_EXPIRED`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: Unknown resource for this partner (`NOT_FOUND`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: |
+        The request clashes with current state, for example
+        `DAILY_CAP_REACHED`, `BUDGET_EXHAUSTED`, `INSUFFICIENT_CREDITS`,
+        `REDEMPTION_NOT_RESERVED`, `IDEMPOTENCY_CONFLICT`,
+        `CAMPAIGN_STATE_CONFLICT`, `ENGAGEMENT_NOT_VERIFIED`,
+        `REVERSAL_NOT_COVERED` or `PAYOUT_EXCEEDS_PAYABLE`
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unprocessable:
+      description: |
+        Verification failed: `DELIVERY_INVALID`, `START_TOKEN_INVALID` or
+        `FRAUD_DETECTED`. Never retried.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    UpgradeRequired:
+      description: The SDK is below `minSdkVersion` (`SDK_VERSION_UNSUPPORTED`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: Rate limited (`RATE_LIMITED`); retryable
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    InternalError:
+      description: Unexpected failure (`INTERNAL`)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ServiceUnavailable:
+      description: Not ready (`NOT_READY`); retryable
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message, retryable]
+      properties:
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        message:
+          type: string
+          description: For developers. Never shown to users and never holds personal data.
+        requestId:
+          type: string
+        retryable:
+          type: boolean
+
+    ErrorCode:
+      type: string
+      enum:
+        - INVALID_REQUEST
+        - INVALID_API_SECRET
+        - INVALID_ADMIN_TOKEN
+        - FORBIDDEN
+        - AUDIT_UNAVAILABLE
+        - SESSION_EXPIRED
+        - NOT_FOUND
+        - DELIVERY_INVALID
+        - START_TOKEN_INVALID
+        - FRAUD_DETECTED
+        - DAILY_CAP_REACHED
+        - BUDGET_EXHAUSTED
+        - INSUFFICIENT_CREDITS
+        - REDEMPTION_NOT_RESERVED
+        - ENGAGEMENT_NOT_VERIFIED
+        - REVERSAL_NOT_COVERED
+        - PAYOUT_EXCEEDS_PAYABLE
+        - IDEMPOTENCY_CONFLICT
+        - CAMPAIGN_STATE_CONFLICT
+        - SDK_VERSION_UNSUPPORTED
+        - RATE_LIMITED
+        - INTERNAL
+        - NOT_READY
+
+    HealthStatus:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok, ready]
+
+    Platform:
+      type: string
+      enum: [android, ios, web]
+
+    Environment:
+      type: string
+      enum: [sandbox, live]
+
+    PartnerUserRef:
+      type: string
+      minLength: 1
+      maxLength: 128
+      description: The partner's opaque user reference. Never an email, phone or name.
+
+    CreateSdkSessionRequest:
+      type: object
+      required: [partnerUserRef]
+      properties:
+        partnerUserRef:
+          $ref: "#/components/schemas/PartnerUserRef"
+
+    SdkSession:
+      type: object
+      required: [sessionId, sessionToken, expiresAt, environment]
+      properties:
+        sessionId:
+          type: string
+        sessionToken:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        environment:
+          $ref: "#/components/schemas/Environment"
+
+    TenantName:
+      type: string
+      minLength: 1
+      maxLength: 120
+
+    PartnerIdentity:
+      type: object
+      required: [publisherId, appId, environment, credentialId]
+      properties:
+        publisherId:
+          type: string
+        appId:
+          type: string
+        environment:
+          $ref: "#/components/schemas/Environment"
+        credentialId:
+          type: string
+
+    CreateBrandRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          $ref: "#/components/schemas/TenantName"
+
+    AdminBrand:
+      type: object
+      required: [brandId, name, createdAt]
+      properties:
+        brandId:
+          type: string
+        name:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    CreatePublisherRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          $ref: "#/components/schemas/TenantName"
+
+    Publisher:
+      type: object
+      required: [publisherId, name, createdAt]
+      properties:
+        publisherId:
+          type: string
+        name:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    BlockedBrands:
+      type: object
+      required: [publisherId, brandIds]
+      properties:
+        publisherId:
+          type: string
+        brandIds:
+          type: array
+          items:
+            type: string
+
+    CreateAppRequest:
+      type: object
+      required: [name, platform]
+      properties:
+        name:
+          $ref: "#/components/schemas/TenantName"
+        platform:
+          $ref: "#/components/schemas/Platform"
+
+    App:
+      type: object
+      required: [appId, publisherId, name, platform, createdAt]
+      properties:
+        appId:
+          type: string
+        publisherId:
+          type: string
+        name:
+          type: string
+        platform:
+          $ref: "#/components/schemas/Platform"
+        createdAt:
+          type: string
+          format: date-time
+
+    CreatePlacementRequest:
+      type: object
+      required: [name, gigTypes]
+      properties:
+        name:
+          $ref: "#/components/schemas/TenantName"
+        gigTypes:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/GigType"
+
+    AdminPlacement:
+      type: object
+      required: [placementId, appId, name, gigTypes, createdAt]
+      properties:
+        placementId:
+          type: string
+        appId:
+          type: string
+        name:
+          type: string
+        gigTypes:
+          type: array
+          items:
+            $ref: "#/components/schemas/GigType"
+        createdAt:
+          type: string
+          format: date-time
+
+    IssueApiCredentialRequest:
+      type: object
+      required: [environment]
+      properties:
+        environment:
+          $ref: "#/components/schemas/Environment"
+
+    ApiCredential:
+      type: object
+      required: [credentialId, appId, environment, secretPrefix, createdAt]
+      properties:
+        credentialId:
+          type: string
+        appId:
+          type: string
+        environment:
+          $ref: "#/components/schemas/Environment"
+        secretPrefix:
+          type: string
+          description: First characters of the secret, to tell secrets apart.
+        createdAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type: string
+          format: date-time
+
+    IssuedApiCredential:
+      allOf:
+        - $ref: "#/components/schemas/ApiCredential"
+        - type: object
+          required: [secret]
+          properties:
+            secret:
+              type: string
+              description: The full secret. Returned once and never again.
+
+    CampaignStatus:
+      type: string
+      enum: [draft, active, paused, ended]
+
+    CreateCampaignRequest:
+      type: object
+      required: [brandId, name, gigType, pricePaise, rewardCredits, startsAt, placementIds, creative, poll]
+      properties:
+        brandId:
+          type: string
+        name:
+          $ref: "#/components/schemas/TenantName"
+        gigType:
+          $ref: "#/components/schemas/GigType"
+        pricePaise:
+          type: integer
+          format: int64
+          minimum: 1
+          description: What the brand pays per verified engagement.
+        rewardCredits:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Credits the user earns per verified engagement.
+        dailyBudgetPaise:
+          type: integer
+          format: int64
+          minimum: 1
+          description: |
+            Optional cap on spend per day, at least `pricePaise`. The day runs
+            midnight to midnight in the server's configured time zone
+            (Asia/Kolkata unless configured).
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+          description: Optional. Must be after `startsAt` and in the future.
+        placementIds:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
+        creative:
+          $ref: "#/components/schemas/VideoCreative"
+        poll:
+          $ref: "#/components/schemas/CreatePollRequest"
+
+    CreatePollRequest:
+      type: object
+      required: [question, options]
+      properties:
+        question:
+          type: string
+          minLength: 1
+          maxLength: 200
+        options:
+          type: array
+          minItems: 2
+          maxItems: 6
+          description: Option labels, unique. The server assigns `optionId`s in this order.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 80
+        timeLimitSeconds:
+          type: integer
+          minimum: 1
+          maximum: 300
+
+    CreateDashboardUserRequest:
+      type: object
+      required: [name, role]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        role:
+          $ref: "#/components/schemas/DashboardRole"
+        brandId:
+          type: string
+          description: Required for `brand`, refused otherwise.
+        publisherId:
+          type: string
+          description: Required for `publisher`, refused otherwise.
+
+    DashboardRole:
+      type: string
+      enum: [super_admin, brand, publisher]
+
+    DashboardUser:
+      type: object
+      required: [id, name, role, tokenPrefix, createdAt]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        role:
+          $ref: "#/components/schemas/DashboardRole"
+        brandId:
+          type: string
+        publisherId:
+          type: string
+        tokenPrefix:
+          type: string
+          description: The start of the token, to tell tokens apart.
+        createdAt:
+          type: string
+          format: date-time
+        disabledAt:
+          type: string
+          format: date-time
+
+    IssuedDashboardUser:
+      type: object
+      required: [user, token]
+      properties:
+        user:
+          $ref: "#/components/schemas/DashboardUser"
+        token:
+          type: string
+          description: Shown only here. Send it as the bearer token.
+
+    DashboardUserPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DashboardUser"
+        nextAfter:
+          type: string
+          description: Absent on the last page.
+
+    DashboardActor:
+      type: object
+      required: [id, name, role]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        role:
+          $ref: "#/components/schemas/DashboardRole"
+        brandId:
+          type: string
+        publisherId:
+          type: string
+
+    AuditEntry:
+      type: object
+      required: [id, actorId, method, route, target, requestId, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        actorId:
+          type: string
+          description: The dashboard user's id, or `bootstrap`.
+        method:
+          type: string
+        route:
+          type: string
+          example: /v1/admin/campaigns/{campaignId}/approve
+        target:
+          type: object
+          additionalProperties:
+            type: string
+          description: The route's path values, such as `campaignId`.
+        requestId:
+          type: string
+        status:
+          type: integer
+          description: The HTTP status the change ended with.
+        createdAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+
+    AuditPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditEntry"
+        nextBefore:
+          type: integer
+          format: int64
+          description: Absent on the last page.
+
+    StartEmergencyStopRequest:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+
+    EmergencyStop:
+      type: object
+      required: [id, reason, startedBy, startedAt]
+      properties:
+        id:
+          type: string
+        reason:
+          type: string
+        startedBy:
+          type: string
+        startedAt:
+          type: string
+          format: date-time
+        clearedBy:
+          type: string
+        clearedAt:
+          type: string
+          format: date-time
+
+    EmergencyStopState:
+      type: object
+      required: [active]
+      properties:
+        active:
+          type: boolean
+        latest:
+          $ref: "#/components/schemas/EmergencyStop"
+
+    ReverseEngagementRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          $ref: "#/components/schemas/ReversalReason"
+
+    ReversalReason:
+      type: string
+      enum: [fraud, brand_refund, mistake]
+
+    EngagementReversal:
+      type: object
+      required: [engagementId, reason, creditsReversed, reversedAt]
+      properties:
+        engagementId:
+          type: string
+        reason:
+          $ref: "#/components/schemas/ReversalReason"
+        creditsReversed:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The credits taken back from the user's wallet.
+        reversedAt:
+          type: string
+          format: date-time
+
+    CreatePayoutRequest:
+      type: object
+      required: [payoutRef, amountPaise]
+      properties:
+        payoutRef:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: The transfer's own reference, such as a bank or UPI reference.
+        amountPaise:
+          type: integer
+          format: int64
+          minimum: 1
+
+    PublisherPayout:
+      type: object
+      required: [payoutId, publisherId, payoutRef, amountPaise, createdAt, owedPaise]
+      properties:
+        payoutId:
+          type: string
+        publisherId:
+          type: string
+        payoutRef:
+          type: string
+        amountPaise:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
+        owedPaise:
+          type: integer
+          format: int64
+          description: What Mobtale still owes the publisher now.
+
+    PublisherPayable:
+      type: object
+      required: [publisherId, owedPaise, redeemedPaise, revenueSharePaise, paidOutPaise]
+      properties:
+        publisherId:
+          type: string
+        owedPaise:
+          type: integer
+          format: int64
+          description: What Mobtale owes the publisher now, redeemedPaise plus revenueSharePaise.
+        redeemedPaise:
+          type: integer
+          format: int64
+          description: What the publisher's users redeemed with it and is not yet paid out.
+        revenueSharePaise:
+          type: integer
+          format: int64
+          description: The publisher's share of engagement prices not yet paid out.
+        paidOutPaise:
+          type: integer
+          format: int64
+          description: Everything recorded as paid out so far.
+
+    FundCampaignRequest:
+      type: object
+      required: [amountPaise, idempotencyKey]
+      properties:
+        amountPaise:
+          type: integer
+          format: int64
+          minimum: 1
+        idempotencyKey:
+          type: string
+          minLength: 1
+          maxLength: 128
+
+    AdminCampaign:
+      type: object
+      required: [campaignId, brandId, name, gigType, status, pricePaise, rewardCredits, budgetPaise, spentTodayPaise, servingNow, startsAt, placementIds, creative, poll, createdAt, updatedAt]
+      properties:
+        campaignId:
+          type: string
+        brandId:
+          type: string
+        name:
+          type: string
+        gigType:
+          $ref: "#/components/schemas/GigType"
+        status:
+          $ref: "#/components/schemas/CampaignStatus"
+        pricePaise:
+          type: integer
+          format: int64
+        rewardCredits:
+          type: integer
+          format: int64
+        budgetPaise:
+          type: integer
+          format: int64
+          description: Budget left, from the ledger.
+        dailyBudgetPaise:
+          type: integer
+          format: int64
+          description: Absent when the campaign has no daily cap.
+        spentTodayPaise:
+          type: integer
+          format: int64
+          description: Spent on engagements since midnight; refunds are not counted.
+        servingNow:
+          type: boolean
+          description: |
+            True when the campaign is active, inside its schedule, and both
+            its budget and what is left of today's budget cover one engagement.
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        placementIds:
+          type: array
+          items:
+            type: string
+        creative:
+          $ref: "#/components/schemas/VideoCreative"
+        poll:
+          $ref: "#/components/schemas/Poll"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: string
+          format: date-time
+        refundedAt:
+          type: string
+          format: date-time
+          description: When the budget left at the end went back to the brand.
+
+    AdminCampaignPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminCampaign"
+        nextCursor:
+          type: string
+          description: Absent on the last page.
+
+    PartnerConfig:
+      type: object
+      required: [partnerId, environment, minSdkVersion, cacheTtlSeconds, credit, theme, caps, placements, blockedBrandIds]
+      properties:
+        partnerId:
+          type: string
+        environment:
+          $ref: "#/components/schemas/Environment"
+        minSdkVersion:
+          type: string
+          example: 1.0.0
+        cacheTtlSeconds:
+          type: integer
+          minimum: 0
+        credit:
+          $ref: "#/components/schemas/CreditDefinition"
+        theme:
+          $ref: "#/components/schemas/Theme"
+        caps:
+          $ref: "#/components/schemas/Caps"
+        placements:
+          type: array
+          items:
+            $ref: "#/components/schemas/Placement"
+        blockedBrandIds:
+          type: array
+          items:
+            type: string
+
+    CreditDefinition:
+      type: object
+      required: [name, valuePaise]
+      properties:
+        name:
+          type: string
+          example: Coins
+        iconUrl:
+          type: string
+          format: uri
+        valuePaise:
+          type: integer
+          format: int64
+          minimum: 1
+          description: What one credit is worth, in paise.
+
+    Theme:
+      type: object
+      required: [mode]
+      properties:
+        mode:
+          type: string
+          enum: [light, dark, system]
+        primaryColor:
+          type: string
+          pattern: "^#[0-9A-Fa-f]{6}$"
+        backgroundColor:
+          type: string
+          pattern: "^#[0-9A-Fa-f]{6}$"
+        textColor:
+          type: string
+          pattern: "^#[0-9A-Fa-f]{6}$"
+        fontFamily:
+          type: string
+        cornerRadiusPx:
+          type: integer
+          minimum: 0
+
+    Caps:
+      type: object
+      required: [dailyCompletions]
+      properties:
+        dailyCompletions:
+          type: integer
+          minimum: 0
+          description: Completions a user may earn from per day with this partner.
+
+    Placement:
+      type: object
+      required: [placementId, gigTypes]
+      properties:
+        placementId:
+          type: string
+        name:
+          type: string
+        gigTypes:
+          type: array
+          items:
+            $ref: "#/components/schemas/GigType"
+
+    GigType:
+      type: string
+      enum: [video_poll]
+
+    AdRequest:
+      type: object
+      required: [placementId]
+      properties:
+        placementId:
+          type: string
+        maxGigs:
+          type: integer
+          minimum: 1
+          maximum: 3
+          default: 3
+
+    AdResponse:
+      type: object
+      required: [gigs]
+      properties:
+        gigs:
+          type: array
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/Gig"
+        emptyReason:
+          type: string
+          enum: [NO_GIGS, DAILY_CAP_REACHED, PAUSED]
+          description: |
+            Set only when `gigs` is empty. `NO_GIGS`: nothing can serve here
+            now. `DAILY_CAP_REACHED`: the user has completed as many gigs today
+            as the partner allows. `PAUSED`: Mobtale has paused all gigs for
+            now; ask again at `retryAt`.
+        retryAt:
+          type: string
+          format: date-time
+          description: When asking again may return gigs (next check, or when the daily cap resets).
+
+    Gig:
+      type: object
+      required: [deliveryId, deliveryExpiresAt, gigType, brand, rewardCredits, creative, poll]
+      properties:
+        deliveryId:
+          type: string
+          description: Signed by the server; bound to this user, partner and placement.
+        deliveryExpiresAt:
+          type: string
+          format: date-time
+          description: After this the delivery can no longer be started.
+        gigType:
+          $ref: "#/components/schemas/GigType"
+        brand:
+          $ref: "#/components/schemas/Brand"
+        rewardCredits:
+          type: integer
+          format: int64
+          minimum: 1
+        estimatedDurationSeconds:
+          type: integer
+          minimum: 1
+        creative:
+          $ref: "#/components/schemas/VideoCreative"
+        poll:
+          $ref: "#/components/schemas/Poll"
+
+    Brand:
+      type: object
+      required: [brandId, name]
+      properties:
+        brandId:
+          type: string
+        name:
+          type: string
+        logoUrl:
+          type: string
+          format: uri
+
+    VideoCreative:
+      type: object
+      required: [durationMs, thumbnailUrl, renditions]
+      properties:
+        durationMs:
+          type: integer
+          minimum: 1
+        thumbnailUrl:
+          type: string
+          format: uri
+        renditions:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/VideoRendition"
+
+    VideoRendition:
+      type: object
+      required: [heightPx, url]
+      properties:
+        heightPx:
+          type: integer
+          example: 480
+        url:
+          type: string
+          format: uri
+
+    Poll:
+      type: object
+      required: [question, options]
+      properties:
+        question:
+          type: string
+        options:
+          type: array
+          minItems: 2
+          items:
+            $ref: "#/components/schemas/PollOption"
+        timeLimitSeconds:
+          type: integer
+          minimum: 1
+
+    PollOption:
+      type: object
+      required: [optionId, label]
+      properties:
+        optionId:
+          type: string
+        label:
+          type: string
+
+    CreateEngagementSessionRequest:
+      type: object
+      required: [deliveryId]
+      properties:
+        deliveryId:
+          type: string
+
+    EngagementSession:
+      type: object
+      required: [engagementId, startToken, startedAt, startTokenExpiresAt]
+      properties:
+        engagementId:
+          type: string
+        startToken:
+          type: string
+        startedAt:
+          type: string
+          format: date-time
+          description: Server time. The duration check uses this, not the client clock.
+        startTokenExpiresAt:
+          type: string
+          format: date-time
+
+    CompleteEngagementRequest:
+      type: object
+      required: [startToken, answerOptionId, idempotencyKey]
+      properties:
+        startToken:
+          type: string
+        answerOptionId:
+          type: string
+        idempotencyKey:
+          type: string
+          maxLength: 128
+          description: Generated once by the SDK and reused on every retry of this completion.
+        clientCompletedAt:
+          type: string
+          format: date-time
+          description: Informational only; never used for verification.
+
+    EngagementCompletion:
+      type: object
+      required: [engagementId, status, creditsEarned, balanceCredits]
+      properties:
+        engagementId:
+          type: string
+        status:
+          type: string
+          enum: [verified]
+        creditsEarned:
+          type: integer
+          format: int64
+        balanceCredits:
+          type: integer
+          format: int64
+          description: Spendable balance right after this completion.
+
+    CreditBalance:
+      type: object
+      required: [balanceCredits, reservedCredits, availableCredits, credit, asOf]
+      properties:
+        balanceCredits:
+          type: integer
+          format: int64
+          description: All credits held, including reserved ones.
+        reservedCredits:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Held by open redemptions.
+        availableCredits:
+          type: integer
+          format: int64
+          minimum: 0
+          description: balanceCredits minus reservedCredits.
+        credit:
+          $ref: "#/components/schemas/CreditDefinition"
+        asOf:
+          type: string
+          format: date-time
+
+    CreditTransactionPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CreditTransaction"
+        nextCursor:
+          type: string
+          description: Absent on the last page.
+
+    CreditTransaction:
+      type: object
+      required: [transactionId, type, amountCredits, createdAt]
+      properties:
+        transactionId:
+          type: string
+        type:
+          type: string
+          enum: [earned, redeemed, reversed, expired]
+        amountCredits:
+          type: integer
+          format: int64
+          description: Signed. Positive adds to the balance; negative takes from it.
+        brandName:
+          type: string
+          description: Set for earned credits.
+        orderRef:
+          type: string
+          description: Set for redeemed credits.
+        createdAt:
+          type: string
+          format: date-time
+
+    CreateRedemptionRequest:
+      type: object
+      required: [partnerUserRef, orderRef, amountCredits]
+      properties:
+        partnerUserRef:
+          $ref: "#/components/schemas/PartnerUserRef"
+        orderRef:
+          type: string
+          minLength: 1
+          maxLength: 128
+        amountCredits:
+          type: integer
+          format: int64
+          minimum: 1
+
+    Redemption:
+      type: object
+      required: [redemptionId, orderRef, status, amountCredits, amountPaise, createdAt, expiresAt]
+      properties:
+        redemptionId:
+          type: string
+        orderRef:
+          type: string
+        status:
+          type: string
+          enum: [reserved, confirmed, cancelled, expired]
+        amountCredits:
+          type: integer
+          format: int64
+        amountPaise:
+          type: integer
+          format: int64
+          description: amountCredits times the credit's valuePaise at reservation time.
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          description: When an unconfirmed reservation is released.
+
+    EventBatch:
+      type: object
+      required: [events]
+      properties:
+        events:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/SdkEvent"
+
+    SdkEvent:
+      type: object
+      required: [eventId, sequence, name, occurredAt]
+      properties:
+        eventId:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The SDK's own id for the event, kept for debugging. Deduplication uses `sequence`.
+        sequence:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Monotonic per session. Unique per session; a repeat is a duplicate.
+        name:
+          $ref: "#/components/schemas/SdkEventName"
+        occurredAt:
+          type: string
+          format: date-time
+        deliveryId:
+          type: string
+          maxLength: 256
+          description: The `deliveryId` from the ad response this event is about, if any.
+        engagementId:
+          type: string
+          maxLength: 64
+          description: Stored as sent; not checked.
+        properties:
+          type: object
+          additionalProperties: true
+          description: |
+            Event-specific fields such as progressPct or errorCode. A flat object
+            of strings, numbers, booleans and nulls only, within the server's
+            limits on keys, string length and size (by default 20 keys, 256
+            characters and 2048 bytes). No personal data.
+
+    SdkEventName:
+      type: string
+      enum:
+        - sdk_initialized
+        - sdk_init_failed
+        - gig_zone_opened
+        - gig_impression
+        - gig_opened
+        - gig_started
+        - gig_progress
+        - gig_abandoned
+        - gig_completed
+        - credits_redeemed
+        - error_occurred
+
+    EventBatchResult:
+      type: object
+      required: [accepted, duplicates]
+      properties:
+        accepted:
+          type: integer
+          minimum: 0
+        duplicates:
+          type: integer
+          minimum: 0
+
+    EventSummaries:
+      type: object
+      required: [from, to, rows]
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        rows:
+          type: array
+          items:
+            $ref: "#/components/schemas/EventSummary"
+
+    EventSummary:
+      type: object
+      required: [day, publisherId, appId, environment, name, events, users, sessions]
+      properties:
+        day:
+          type: string
+          format: date
+        publisherId:
+          type: string
+        appId:
+          type: string
+        environment:
+          $ref: "#/components/schemas/Environment"
+        campaignId:
+          type: string
+          description: Absent for events not linked to a delivery.
+        name:
+          $ref: "#/components/schemas/SdkEventName"
+        events:
+          type: integer
+          format: int64
+          minimum: 1
+        users:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Distinct users that day; not summable across days.
+        sessions:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Distinct SDK sessions that day; not summable across days.
+
+    SetWebhookEndpointRequest:
+      type: object
+      required: [environment, url]
+      properties:
+        environment:
+          $ref: "#/components/schemas/Environment"
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: |
+            Must be https. No user info or fragment. The host must be public:
+            no private, loopback, link-local or other reserved address, and no
+            local name such as `localhost`, `*.internal` or a name with no
+            dot. Mobtale also checks the address it connects to on every
+            delivery, so a public name that resolves to a private address is
+            not sent to.
+
+    SetPartnerWebhookEndpointRequest:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Same rules as `SetWebhookEndpointRequest.url`.
+
+    WebhookEndpoint:
+      type: object
+      required: [endpointId, publisherId, environment, url, createdAt]
+      properties:
+        endpointId:
+          type: string
+        publisherId:
+          type: string
+        environment:
+          $ref: "#/components/schemas/Environment"
+        url:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    IssuedWebhookEndpoint:
+      type: object
+      required: [endpointId, publisherId, environment, url, createdAt, signingSecret]
+      properties:
+        endpointId:
+          type: string
+        publisherId:
+          type: string
+        environment:
+          $ref: "#/components/schemas/Environment"
+        url:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        signingSecret:
+          type: string
+          description: Starts with `whsec_`. Check `X-Mobtale-Signature` with it.
+
+    WebhookEvent:
+      type: object
+      description: |
+        Body of every webhook sent to a partner backend. Headers:
+        `X-Mobtale-Event-Id`, `X-Mobtale-Timestamp` (Unix seconds) and
+        `X-Mobtale-Signature` (hex HMAC-SHA256).
+
+        `data` by type:
+        - `campaign.paused`: `campaignId`, `brandId`, `status` (`paused` or
+          `ended`), `placementIds` (this publisher's placements it was
+          serving) and `stoppedAt`. Sent to both environments, once per stop.
+        - `sdk.deprecated`: `appId`, `platform`, `sdkVersion`,
+          `deprecatedBelow` and `minSdkVersion`. Sent once per app,
+          environment, platform and SDK version, when that SDK fetches its
+          config, if a deprecation line is set.
+      required: [eventId, type, createdAt, data]
+      properties:
+        eventId:
+          type: string
+        type:
+          type: string
+          enum: [engagement.verified, credits.issued, credits.redeemed, campaign.paused, sdk.deprecated]
+        createdAt:
+          type: string
+          format: date-time
+        data:
+          type: object
+          additionalProperties: true
