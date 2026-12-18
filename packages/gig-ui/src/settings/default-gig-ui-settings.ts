@@ -15,4 +15,6 @@ export const defaultGigUiSettings: GigUiSettings = {
   // The server returns at most 3 gigs per ad request (AdRequest.maxGigs).
   maxGigsPerRequest: 3,
   bridgeTimeoutMs: 5_000,
+  // A refresh goes through the partner's own backend, so it gets longer than other shell requests.
+  sessionRefreshTimeoutMs: 15_000,
 };

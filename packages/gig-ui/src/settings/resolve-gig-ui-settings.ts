@@ -20,6 +20,7 @@ export function resolveGigUiSettings(overrides: Partial<GigUiSettings> = {}): Gi
       defaults.maxGigsPerRequest,
     ),
     bridgeTimeoutMs: positiveInteger(overrides.bridgeTimeoutMs, defaults.bridgeTimeoutMs),
+    sessionRefreshTimeoutMs: positiveInteger(overrides.sessionRefreshTimeoutMs, defaults.sessionRefreshTimeoutMs),
   };
 }
 

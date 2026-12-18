@@ -9,4 +9,5 @@ export type GigUiSettings = {
   impressionVisibleRatio: number;
   maxGigsPerRequest: number;
   bridgeTimeoutMs: number;
+  sessionRefreshTimeoutMs: number;
 };

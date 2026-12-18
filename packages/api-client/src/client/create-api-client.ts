@@ -7,6 +7,7 @@ import { sendEvents } from "../operations/send-events.js";
 import { startEngagement } from "../operations/start-engagement.js";
 import type { ApiContext } from "./api-context.js";
 import type { ClientOptions } from "./client-options.js";
+import { createSessionRenewer } from "./create-session-renewer.js";
 import { defaultRetryPolicy } from "./default-retry-policy.js";
 import type { MobtaleApiClient } from "./mobtale-api-client.js";
 
@@ -19,6 +20,7 @@ export function createApiClient(options: ClientOptions): MobtaleApiClient {
     platform: options.platform,
     deviceId: options.deviceId,
     getSessionToken: options.getSessionToken,
+    renewSession: createSessionRenewer(options.refreshSessionToken),
     requestTimeoutMs: options.requestTimeoutMs ?? defaultRequestTimeoutMs,
     retryPolicy: options.retryPolicy ?? defaultRetryPolicy,
     fetch: options.fetch ?? globalThis.fetch.bind(globalThis),

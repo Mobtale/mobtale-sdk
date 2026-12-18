@@ -40,6 +40,14 @@ it("times out when the shell never answers", async () => {
   await expect(answer).rejects.toBeInstanceOf(ShellBridgeError);
 });
 
+it("waits as long as a request asks, or the default otherwise", () => {
+  const { bridge, timers } = setup();
+  void bridge.request("refreshSession", {}, 15_000).catch(() => undefined);
+  void bridge.request("getSession").catch(() => undefined);
+  expect(timers.pendingDelaysMs()).toEqual([15_000, 5000]);
+  timers.fireAll();
+});
+
 it("drops responses it did not ask for, unknown messages and late answers", async () => {
   const { bridge, sent, timers } = setup();
   bridge.receive({ v: 1, id: "nope", type: "response", name: "getSession", payload: {} });

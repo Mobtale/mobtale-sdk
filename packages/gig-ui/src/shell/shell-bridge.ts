@@ -29,13 +29,17 @@ export class ShellBridge implements ShellPort {
     this.clearTimer = options.clearTimer ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
   }
 
-  request(name: UiToShellMethod, payload: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+  request(
+    name: UiToShellMethod,
+    payload: Record<string, unknown> = {},
+    timeoutMs = this.options.timeoutMs,
+  ): Promise<Record<string, unknown>> {
     const message = createRequest(name, payload);
     return new Promise((resolve, reject) => {
       const timer = this.setTimer(() => {
         this.pending.delete(message.id);
         reject(new ShellBridgeError("TIMEOUT", `${name} had no answer`));
-      }, this.options.timeoutMs);
+      }, timeoutMs);
       this.pending.set(message.id, { resolve, reject, timer });
       try {
         this.options.post(message);
