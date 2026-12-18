@@ -21,14 +21,14 @@ One UI codebase for every platform; UI changes ship without an SDK release.
 
 ## Packages
 
-| Package                                       | Status                                                            |
-| --------------------------------------------- | ----------------------------------------------------------------- |
-| `packages/api-client` (`@mobtale/api-client`) | Done                                                              |
-| `packages/bridge` (`@mobtale/bridge`)         | Done                                                              |
-| `packages/gig-ui` (`@mobtale/gig-ui`)         | State machines, event queue, screens and player done; wiring next |
-| `packages/web` (`@mobtale/microgig-sdk`)      | Next                                                              |
-| `examples/web-sample`                         | Planned                                                           |
-| Android / iOS / React Native shells           | After the first publisher is chosen                               |
+| Package                                       | Status                                                           |
+| --------------------------------------------- | ---------------------------------------------------------------- |
+| `packages/api-client` (`@mobtale/api-client`) | Done                                                             |
+| `packages/bridge` (`@mobtale/bridge`)         | Done                                                             |
+| `packages/gig-ui` (`@mobtale/gig-ui`)         | Done: screens, player and the hosted app wired to API and bridge |
+| `packages/web` (`@mobtale/microgig-sdk`)      | Next                                                             |
+| `examples/web-sample`                         | Planned                                                          |
+| Android / iOS / React Native shells           | After the first publisher is chosen                              |
 
 ## API contract
 
