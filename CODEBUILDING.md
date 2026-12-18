@@ -22,7 +22,9 @@ Same principles as the backend's `CODEBUILDING.md`, adapted for TypeScript.
 | `web` (`@mobtale/microgig-sdk`) | Web loader: iframe host, bridge host, caches, queue | `bridge`               |
 
 Inside a package: `types/` for types, `components/` for UI, `state/` for state
-machines, `operations/` or `http/` for I/O, `ids/` for id helpers.
+machines, `rules/` for pure decisions (error to state, milestones), `settings/`
+for defaults, `events/` for the event queue, `operations/` or `http/` for I/O,
+`ids/` for id helpers.
 
 ## 3. Naming over comments
 

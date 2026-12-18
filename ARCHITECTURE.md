@@ -21,14 +21,14 @@ One UI codebase for every platform; UI changes ship without an SDK release.
 
 ## Packages
 
-| Package                                       | Status                              |
-| --------------------------------------------- | ----------------------------------- |
-| `packages/api-client` (`@mobtale/api-client`) | Done                                |
-| `packages/bridge` (`@mobtale/bridge`)         | Done                                |
-| `packages/gig-ui` (`@mobtale/gig-ui`)         | Next                                |
-| `packages/web` (`@mobtale/microgig-sdk`)      | Next                                |
-| `examples/web-sample`                         | Planned                             |
-| Android / iOS / React Native shells           | After the first publisher is chosen |
+| Package                                       | Status                                            |
+| --------------------------------------------- | ------------------------------------------------- |
+| `packages/api-client` (`@mobtale/api-client`) | Done                                              |
+| `packages/bridge` (`@mobtale/bridge`)         | Done                                              |
+| `packages/gig-ui` (`@mobtale/gig-ui`)         | State machines and event queue done; screens next |
+| `packages/web` (`@mobtale/microgig-sdk`)      | Next                                              |
+| `examples/web-sample`                         | Planned                                           |
+| Android / iOS / React Native shells           | After the first publisher is chosen               |
 
 ## API contract
 
@@ -67,6 +67,24 @@ GigZone: loading (skeletons), populated, empty, error, offline, daily cap reache
 
 GigPlayer: video loading, playing, question, processing, completed, queued,
 rejected, video failed (poll still completable).
+
+## Gig UI state and events
+
+- `nextGigZoneState` and `nextGigPlayerState` are pure reducers over the states
+  above. Events that do not fit the current state are ignored, so a late video
+  or network callback never moves the player backwards.
+- A completion that still fails with a retryable error after the client's own
+  retries is handed to the shell's offline queue (`shouldQueueCompletion`);
+  anything else ends in `rejected` with a reason the UI turns into plain words
+  (`fraud`, `expired`, `dailyCap`, `unavailable`), never the server's reason.
+- `EventQueue` sends events every `flushIntervalMs` or once `flushAtEventCount`
+  are waiting, at most `maxEventsPerRequest` (100) per request. Sequences start
+  from the clock (ms × 1000) so a reload in the same session never reuses one.
+  A retryable failure keeps the batch and resends the same sequences, which the
+  server deduplicates; a refused batch (400) is dropped; past `maxQueuedEvents`
+  the oldest events go.
+- Every setting has a default in `defaultGigUiSettings`; `resolveGigUiSettings`
+  falls back to it for anything missing or invalid.
 
 ## Bridge protocol v1
 

@@ -41,10 +41,11 @@ a warm config cache, video first frame < 1 s at 480p.
 
 1. Done: `@mobtale/api-client` (generated types, retry policy, headers) and
    `@mobtale/bridge` (protocol v1, allowlist, parsing).
-2. `@mobtale/gig-ui`: hosted UI (Preact + Vite). GigZone and GigPlayer state
-   machines with every state from ARCHITECTURE.md, Video Poll player (HLS,
-   480p first), completion screen, theming from partner config, event queue
-   (flush every 10 s or 10 events, sequence numbers).
+2. `@mobtale/gig-ui`: hosted UI (Preact + Vite). Done: GigZone and GigPlayer
+   state machines with every state from ARCHITECTURE.md, error-to-state rules,
+   event queue (flush every 10 s or 10 events, sequence numbers, retries).
+   Left: components for every state, Video Poll player (HLS, 480p first),
+   completion screen, theming from partner config, wiring to the API and bridge.
 3. `@mobtale/microgig-sdk` (web): `init()` idempotent and never rejects,
    `showGigZone(element)`, iframe host, `postMessage` bridge with origin check,
    config cache (1 h), offline completion queue (IndexedDB, 24 h), sandbox mode
