@@ -1,0 +1,16 @@
+{
+  "name": "@mobtale/microgig-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "build": "vite build",
+    "check:size": "node ../../scripts/check-file-size.mjs dist/microgig-sdk.iife.js MOBTALE_WEB_LOADER_BUDGET_KB 100"
+  },
+  "dependencies": {
+    "@mobtale/bridge": "0.1.0"
+  }
+}

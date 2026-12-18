@@ -30,6 +30,11 @@ for defaults, `events/` for the event queue, `operations/` or `http/` for I/O,
 that tie it all together, and `preview/` for the screens preview (never
 exported). `app/main.tsx` and `preview/main.tsx` are the only files that touch
 `window` or run on load; everything they call takes its browser APIs as options.
+In `web`: `core/` for the `MicrogigSdk` class and its shared instance,
+`host/` for the shell end of the bridge, `storage/` for `localStorage`-backed
+state, `browser/` for the only code that touches `window` and the DOM, and
+`http/` for requests. `MicrogigSdk` takes its browser APIs as options, so
+tests run it against `fakeEnvironment` and `fakeDocument`.
 
 ## 3. Naming over comments
 
