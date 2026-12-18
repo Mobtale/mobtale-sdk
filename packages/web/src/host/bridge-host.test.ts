@@ -9,7 +9,7 @@ const gigUiOrigin = "https://gigs.example.com";
 function setup(handle = vi.fn(async () => ({ ok: true }))) {
   const posted: { message: BridgeMessage; targetOrigin: string }[] = [];
   const host = new BridgeHost({
-    frame: { contentWindow: frameWindow, remove: () => {} },
+    frame: { contentWindow: frameWindow, remove: () => {}, setHeightPx: () => {} },
     gigUiOrigin,
     post: (message, targetOrigin) => posted.push({ message: message as BridgeMessage, targetOrigin }),
     handle,
@@ -88,7 +88,7 @@ it("sends shell events to the Gig UI's origin only", () => {
 
 it("survives a frame that is already gone", () => {
   const host = new BridgeHost({
-    frame: { contentWindow: frameWindow, remove: () => {} },
+    frame: { contentWindow: frameWindow, remove: () => {}, setHeightPx: () => {} },
     gigUiOrigin,
     post: () => {
       throw new Error("detached");

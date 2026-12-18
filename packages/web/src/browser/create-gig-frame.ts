@@ -26,6 +26,9 @@ export function createGigFrame(document: DocumentLike, request: FrameRequest): F
       return (frame as ElementLike & { contentWindow?: unknown }).contentWindow;
     },
     remove: () => wrapper.remove(),
+    setHeightPx: (heightPx) => {
+      frame.style.height = `${heightPx}px`;
+    },
   };
 }
 

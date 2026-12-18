@@ -5,6 +5,7 @@ import { GigUiApp } from "../components/gig-ui-app.js";
 import { ZoneMessage } from "../components/zone-message.js";
 import { defaultGigUiCopy } from "../copy/default-gig-ui-copy.js";
 import { resolveGigUiSettings } from "../settings/resolve-gig-ui-settings.js";
+import { FrameHeightReporter } from "../shell/frame-height-reporter.js";
 import { isFromShell } from "../shell/is-from-shell.js";
 import { readForeground } from "../shell/read-foreground.js";
 import { readOnline } from "../shell/read-online.js";
@@ -31,6 +32,15 @@ if (root && shellOrigin && window.parent !== window) {
   window.addEventListener("message", (event) => {
     if (isFromShell(event, window.parent, shellOrigin)) shell.receive(event.data);
   });
+  // The page's own height follows its content, so the frame can grow and shrink with it.
+  // A shell that can't resize its frame answers with an error, which changes nothing here.
+  if (typeof ResizeObserver === "function") {
+    new FrameHeightReporter(
+      (callback) => new ResizeObserver(callback),
+      () => document.documentElement.getBoundingClientRect().height,
+      (heightPx) => void shell.request("setFrameHeight", { heightPx }).catch(() => undefined),
+    ).observe(root);
+  }
 
   startGigUi({
     shell,

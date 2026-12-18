@@ -1,6 +1,8 @@
 import { createApiClient } from "@mobtale/api-client";
 import { parseSessionPayload } from "@mobtale/bridge";
 import { EventQueue } from "../events/event-queue.js";
+import { readPartnerLook } from "../shell/read-partner-look.js";
+import { readPartnerLookFromShell } from "../shell/read-partner-look-from-shell.js";
 import { refreshSessionThroughShell } from "../shell/refresh-session-through-shell.js";
 import type { PartnerTheme } from "../types/partner-theme.js";
 import type { StartGigUiOptions } from "../types/start-gig-ui-options.js";
@@ -29,8 +31,11 @@ export async function startGigUi(options: StartGigUiOptions): Promise<StartedGig
     },
     ...(options.fetch ? { fetch: options.fetch } : {}),
   });
-  // Without config the zone still works, in the default look and words.
-  const config = await api.getPartnerConfig().catch(() => undefined);
+  // The shell's cached config first, then the API; without either the zone still
+  // works, in the default look and words.
+  const look =
+    (await readPartnerLookFromShell(options.shell, options.settings.shellConfigTimeoutMs)) ??
+    readPartnerLook(await api.getPartnerConfig().catch(() => undefined));
   const events = new EventQueue({ send: (batch) => api.sendEvents(batch), settings: options.settings });
   const controller = new GigUiController({
     api,
@@ -42,7 +47,7 @@ export async function startGigUi(options: StartGigUiOptions): Promise<StartedGig
   return {
     controller,
     events,
-    theme: config?.theme ?? fallbackTheme,
-    creditName: config?.credit.name || options.copy.creditNameFallback,
+    theme: look?.theme ?? fallbackTheme,
+    creditName: look?.creditName || options.copy.creditNameFallback,
   };
 }

@@ -19,6 +19,8 @@ it("puts a locked-down frame in the container", () => {
   expect(iframe.style.minHeight).toBe("320px");
   expect(wrapper?.children).toHaveLength(1);
   expect(frame.contentWindow).toBe(iframe.contentWindow);
+  frame.setHeightPx(540);
+  expect(iframe.style.height).toBe("540px");
   frame.remove();
   expect(wrapper?.removed).toBe(true);
 });

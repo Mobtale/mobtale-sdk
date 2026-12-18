@@ -5,10 +5,10 @@ import type { LoaderEnvironment } from "../types/loader-environment.js";
 type Listener<T> = (value: T) => void;
 
 export type FakeEnvironment = LoaderEnvironment & {
-  frames: { request: FrameRequest; contentWindow: object; removed: boolean }[];
+  frames: { request: FrameRequest; contentWindow: object; removed: boolean; heightPx?: number }[];
   posted: { message: unknown; targetOrigin: string }[];
   fetched: { url: string; init: RequestInit }[];
-  responses: (number | "network-error")[];
+  responses: (number | "network-error" | { status: number; body: unknown })[];
   vibrations: number[];
   online: boolean;
   sendMessage(event: { source: unknown; origin: string; data: unknown }): void;
@@ -35,12 +35,17 @@ export function fakeEnvironment(): FakeEnvironment {
       env.fetched.push({ url, init });
       const next = env.responses.shift() ?? 200;
       if (next === "network-error") throw new TypeError("offline");
+      if (typeof next === "object") return new Response(JSON.stringify(next.body), { status: next.status });
       return new Response("{}", { status: next });
     }) as unknown as typeof fetch,
     createFrame: (request) => {
-      const frame = { request, contentWindow: {}, removed: false };
+      const frame: FakeEnvironment["frames"][number] = { request, contentWindow: {}, removed: false };
       env.frames.push(frame);
-      return { contentWindow: frame.contentWindow, remove: () => void (frame.removed = true) };
+      return {
+        contentWindow: frame.contentWindow,
+        remove: () => void (frame.removed = true),
+        setHeightPx: (heightPx) => void (frame.heightPx = heightPx),
+      };
     },
     postToFrame: (_frame, message, targetOrigin) => void env.posted.push({ message, targetOrigin }),
     onMessage: (listener) => subscribe(messageListeners, listener),

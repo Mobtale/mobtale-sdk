@@ -117,3 +117,17 @@ it("renews an expired session through the shell and sends the call again", async
   expect(started.creditName).toBe("Coins");
   started.events.stop();
 });
+
+it("uses the shell's cached config and does not read it from the API", async () => {
+  const t = setup(session);
+  t.shell.request = async (name, payload = {}) => {
+    t.shell.calls.push({ name, payload });
+    if (name === "getSession") return session;
+    return name === "getConfig" ? { config: { ...partnerConfig, credit: { name: "Gems", valuePaise: 100 } } } : {};
+  };
+  const started = await t.start();
+  expect(started.creditName).toBe("Gems");
+  expect(started.theme).toEqual({ mode: "dark", primaryColor: "#123456" });
+  expect(t.calls.filter((call) => call.url.endsWith("/v1/partner/config"))).toHaveLength(0);
+  started.events.stop();
+});

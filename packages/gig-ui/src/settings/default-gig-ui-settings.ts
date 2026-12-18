@@ -17,4 +17,6 @@ export const defaultGigUiSettings: GigUiSettings = {
   bridgeTimeoutMs: 5_000,
   // A refresh goes through the partner's own backend, so it gets longer than other shell requests.
   sessionRefreshTimeoutMs: 15_000,
+  // On a cache miss the web loader reads the config with an 8 s timeout; this waits a little longer.
+  shellConfigTimeoutMs: 10_000,
 };

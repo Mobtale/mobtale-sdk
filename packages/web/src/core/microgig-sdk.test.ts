@@ -165,9 +165,48 @@ describe("requests from the Gig UI", () => {
     expect(redeem).toHaveBeenCalledOnce();
   });
 
-  it("refuses getConfig", async () => {
+  it("reads the partner config once and answers from the cache after that", async () => {
     const t = await shown();
-    expect((await t.ask("getConfig"))?.error?.code).toBe("NOT_SUPPORTED");
+    const config = { partnerId: "pub_1", cacheTtlSeconds: 300 };
+    t.env.responses.push({ status: 200, body: config });
+    expect((await t.ask("getConfig"))?.payload).toEqual({ config });
+    expect((await t.ask("getConfig"))?.payload).toEqual({ config });
+    const nextPage = new MicrogigSdk({ environment: t.env, settings: defaultLoaderSettings, sdkVersion: "0.1.0" });
+    await nextPage.init(options);
+    nextPage.showGigZone({});
+    const request = createRequest("getConfig");
+    t.env.sendMessage({ source: t.env.frames[1]?.contentWindow, origin: gigUiOrigin, data: request });
+    await flush();
+    const answer = t.env.posted.map((entry) => entry.message as BridgeMessage).find((m) => m.id === request.id);
+    expect(answer?.payload).toEqual({ config });
+    const configReads = t.env.fetched.filter((call) => call.url.endsWith("/v1/partner/config"));
+    expect(configReads).toHaveLength(1);
+    expect(configReads[0]?.init.headers).toMatchObject({ Authorization: "Bearer sdk_1" });
+  });
+
+  it("reads the config again each time when the server allows no caching", async () => {
+    const t = await shown();
+    t.env.responses.push({ status: 200, body: { partnerId: "pub_1" } }, { status: 200, body: { partnerId: "pub_1" } });
+    await t.ask("getConfig");
+    await t.ask("getConfig");
+    expect(t.env.fetched.filter((call) => call.url.endsWith("/v1/partner/config"))).toHaveLength(2);
+  });
+
+  it("says the config is unavailable when the server refuses, so the Gig UI reads it itself", async () => {
+    const t = await shown();
+    t.env.responses.push({ status: 401, body: { code: "SESSION_EXPIRED" } });
+    expect((await t.ask("getConfig"))?.error?.code).toBe("UNAVAILABLE");
+  });
+
+  it("sizes the frame to the height the Gig UI asks for, within its limits", async () => {
+    const t = await shown();
+    expect((await t.ask("setFrameHeight", { heightPx: 612.4 }))?.payload).toEqual({});
+    expect(t.frame.heightPx).toBe(613);
+    await t.ask("setFrameHeight", { heightPx: 10 });
+    expect(t.frame.heightPx).toBe(defaultLoaderSettings.frameMinHeightPx);
+    await t.ask("setFrameHeight", { heightPx: 1_000_000 });
+    expect(t.frame.heightPx).toBe(defaultLoaderSettings.frameMaxHeightPx);
+    expect((await t.ask("setFrameHeight", { heightPx: "tall" }))?.error?.code).toBe("INVALID_REQUEST");
   });
 
   it("refreshes the session through the partner's callback", async () => {
