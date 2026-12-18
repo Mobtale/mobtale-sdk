@@ -7,6 +7,7 @@ export type ApiContext = {
   platform: Platform;
   deviceId: string;
   getSessionToken: () => string | Promise<string>;
+  renewSession: () => Promise<boolean>;
   requestTimeoutMs: number;
   retryPolicy: RetryPolicy;
   fetch: typeof fetch;

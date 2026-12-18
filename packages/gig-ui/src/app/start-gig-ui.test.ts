@@ -85,3 +85,35 @@ it("falls back to the default look when the config cannot be read", async () => 
 it("refuses a session it cannot use", async () => {
   await expect(setup({ ...session, environment: "staging" }).start()).rejects.toBeInstanceOf(StartGigUiError);
 });
+
+it("renews an expired session through the shell and sends the call again", async () => {
+  const shell = fakeShell();
+  shell.request = async (name, payload = {}) => {
+    shell.calls.push({ name, payload });
+    if (name === "getSession") return session;
+    return name === "refreshSession" ? { sessionToken: "sdk_renewed" } : {};
+  };
+  const tokens: string[] = [];
+  const fetch = (async (_url: string, init: RequestInit = {}) => {
+    const authorization = (init.headers as Record<string, string>)["Authorization"] ?? "";
+    tokens.push(authorization);
+    const expired = authorization === "Bearer sdk_secret";
+    const body = expired ? { code: "SESSION_EXPIRED", message: "expired" } : partnerConfig;
+    return new Response(JSON.stringify(body), {
+      status: expired ? 401 : 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }) as typeof globalThis.fetch;
+  const started = await startGigUi({
+    shell,
+    settings: resolveGigUiSettings(),
+    copy: defaultGigUiCopy,
+    apiBaseUrls: { sandbox: "https://sandbox.example.com", live: "https://live.example.com" },
+    sdkVersion: "0.1.0",
+    fetch,
+  });
+  expect(tokens).toEqual(["Bearer sdk_secret", "Bearer sdk_renewed"]);
+  expect(shell.callsNamed("refreshSession")).toHaveLength(1);
+  expect(started.creditName).toBe("Coins");
+  started.events.stop();
+});

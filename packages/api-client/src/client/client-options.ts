@@ -7,6 +7,9 @@ export type ClientOptions = {
   platform: Platform;
   deviceId: string;
   getSessionToken: () => string | Promise<string>;
+  // Called once when the server says the session expired; getSessionToken must return
+  // the new token afterwards, and the request is sent again.
+  refreshSessionToken?: () => Promise<string>;
   requestTimeoutMs?: number;
   retryPolicy?: RetryPolicy;
   fetch?: typeof fetch;

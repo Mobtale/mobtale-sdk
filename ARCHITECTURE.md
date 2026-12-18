@@ -185,12 +185,19 @@ allow-same-origin"`, `allow="autoplay; fullscreen"`, no referrer and a
 
 Anything else, any other version, or a malformed message is dropped. Responses
 reuse the request's `id`. The UI times out a request after `bridgeTimeoutMs`
-(5 s) and only acts on responses to requests it sent.
+(5 s), or `sessionRefreshTimeoutMs` (15 s) for `refreshSession`, and only acts
+on responses to requests it sent.
 
 ## Error handling
 
 - `api-client` retries only retryable errors (max 3, full-jitter backoff from
   1 s, cap 10 s, `Retry-After` honoured), with one request id across attempts.
+- On `SESSION_EXPIRED` it calls `refreshSessionToken` once and sends the request
+  again with the new token, outside the retry budget. Calls that expire together
+  share one refresh. In the Gig UI that refresh is the shell's `refreshSession`,
+  which gets `sessionRefreshTimeoutMs` (15 s), since it goes through the
+  partner's backend. If renewal fails, a completion goes to the offline queue
+  instead of ending the gig as expired.
 - Request timeout 8 s on 4G. Errors are `ApiError` with a stable `code`.
 - The UI maps every code to a user-facing state; developer messages never reach users.
 

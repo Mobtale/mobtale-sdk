@@ -71,5 +71,3 @@ a warm config cache, video first frame < 1 s at 480p.
 
 - First publisher and its app platform (decides step 5)
 - Gig UI hosting domain (assume `gigs.mobtale.com`, sandbox `gigs.dev.mobtale.com`)
-- Session refresh: the hosted UI does not yet call `refreshSession` when the
-  token expires; it shows the expired state instead

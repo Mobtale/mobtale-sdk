@@ -7,6 +7,7 @@ it.each([
   ["TIMEOUT", true, true],
   ["RATE_LIMITED", true, true],
   ["INTERNAL", true, true],
+  ["SESSION_EXPIRED", false, true],
   ["FRAUD_DETECTED", true, false],
   ["FRAUD_DETECTED", false, false],
   ["START_TOKEN_INVALID", false, false],
