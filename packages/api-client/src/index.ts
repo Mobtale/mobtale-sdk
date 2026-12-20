@@ -20,3 +20,4 @@ export type { PartnerConfig } from "./types/partner-config.js";
 export type { Platform } from "./types/platform.js";
 export type { SdkEvent } from "./types/sdk-event.js";
 export type { SdkEventName } from "./types/sdk-event-name.js";
+export type { SendOptions } from "./types/send-options.js";

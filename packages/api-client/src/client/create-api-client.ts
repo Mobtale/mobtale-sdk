@@ -34,6 +34,6 @@ export function createApiClient(options: ClientOptions): MobtaleApiClient {
     completeEngagement: (engagementId, request) => completeEngagement(context, engagementId, request),
     getCreditBalance: () => getCreditBalance(context),
     listCreditTransactions: (cursor) => listCreditTransactions(context, cursor),
-    sendEvents: (events) => sendEvents(context, events),
+    sendEvents: (events, options) => sendEvents(context, events, options),
   };
 }

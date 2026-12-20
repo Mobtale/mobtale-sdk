@@ -8,6 +8,7 @@ import type { EngagementSession } from "../types/engagement-session.js";
 import type { EventBatchResult } from "../types/event-batch-result.js";
 import type { PartnerConfig } from "../types/partner-config.js";
 import type { SdkEvent } from "../types/sdk-event.js";
+import type { SendOptions } from "../types/send-options.js";
 
 export type MobtaleApiClient = {
   getPartnerConfig(): Promise<PartnerConfig>;
@@ -16,5 +17,5 @@ export type MobtaleApiClient = {
   completeEngagement(engagementId: string, request: CompleteEngagementRequest): Promise<EngagementCompletion>;
   getCreditBalance(): Promise<CreditBalance>;
   listCreditTransactions(cursor?: string): Promise<CreditTransactionPage>;
-  sendEvents(events: SdkEvent[]): Promise<EventBatchResult>;
+  sendEvents(events: SdkEvent[], options?: SendOptions): Promise<EventBatchResult>;
 };

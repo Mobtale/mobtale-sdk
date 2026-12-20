@@ -60,7 +60,7 @@ if (root && shellOrigin && window.parent !== window) {
       );
       const setForeground = (foreground: boolean) => {
         controller.setForeground(foreground);
-        if (!foreground) void events.flush();
+        if (!foreground) void events.flush({ keepalive: true });
       };
       shell.on("networkChanged", (payload) => {
         const online = readOnline(payload);
@@ -71,7 +71,7 @@ if (root && shellOrigin && window.parent !== window) {
         if (foreground !== undefined) setForeground(foreground);
       });
       document.addEventListener("visibilitychange", () => setForeground(document.visibilityState === "visible"));
-      window.addEventListener("pagehide", () => void events.flush());
+      window.addEventListener("pagehide", () => void events.flush({ keepalive: true }));
       render(
         <GigUiApp
           controller={controller}
