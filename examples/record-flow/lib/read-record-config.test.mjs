@@ -17,6 +17,8 @@ describe("readRecordConfig", () => {
       gigUiUrl: "http://localhost:5173/",
       videoSeconds: 15,
       reportWaitSeconds: 420,
+      stepPauseMs: 2500,
+      slowMoMs: 250,
       samplePort: 5174,
       outDir: "out",
     });

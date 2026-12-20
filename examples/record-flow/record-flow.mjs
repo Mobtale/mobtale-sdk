@@ -22,7 +22,7 @@ const seeded = await seedFlow(config, runId);
 console.log("seeded", { ...seeded, sandboxSecret: "(hidden)", publisherToken: "(hidden)" });
 const sample = await startSampleServer(config, seeded);
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ slowMo: config.slowMoMs });
 const context = await browser.newContext({
   viewport: { width: 1280, height: 800 },
   recordVideo: { dir: config.outDir, size: { width: 1280, height: 800 } },
@@ -36,6 +36,8 @@ const snap = async (name) => {
   // which React reports as a hydration mismatch when a shot lands mid-hydration.
   await page.screenshot({ path, fullPage: true, caret: "initial" });
   console.log("saved", path);
+  // Keeps each screen on the video long enough to read.
+  await page.waitForTimeout(config.stepPauseMs);
 };
 
 try {

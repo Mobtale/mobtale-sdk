@@ -11,6 +11,8 @@ export function readRecordConfig(env) {
     videoUrl: read("MOBTALE_RECORD_VIDEO_URL", ""),
     thumbnailUrl: read("MOBTALE_RECORD_THUMBNAIL_URL", ""),
     videoSeconds: Number(read("MOBTALE_RECORD_VIDEO_SECONDS", "15")),
+    stepPauseMs: Number(read("MOBTALE_RECORD_STEP_PAUSE_MS", "2500")),
+    slowMoMs: Number(read("MOBTALE_RECORD_SLOW_MO_MS", "250")),
     reportWaitSeconds: Number(read("MOBTALE_RECORD_REPORT_WAIT_SECONDS", "420")),
     samplePort: Number(read("SAMPLE_PORT", "5174")),
     outDir: read("MOBTALE_RECORD_OUT_DIR", "out"),
@@ -22,6 +24,10 @@ export function readRecordConfig(env) {
     problems.push("MOBTALE_RECORD_THUMBNAIL_URL must be an https URL of an image");
   if (!Number.isInteger(config.videoSeconds) || config.videoSeconds < 1)
     problems.push("MOBTALE_RECORD_VIDEO_SECONDS must be the video's length in whole seconds");
+  if (!Number.isInteger(config.stepPauseMs) || config.stepPauseMs < 0)
+    problems.push("MOBTALE_RECORD_STEP_PAUSE_MS must be whole milliseconds, 0 or more");
+  if (!Number.isInteger(config.slowMoMs) || config.slowMoMs < 0)
+    problems.push("MOBTALE_RECORD_SLOW_MO_MS must be whole milliseconds, 0 or more");
   if (!Number.isInteger(config.reportWaitSeconds) || config.reportWaitSeconds < 0)
     problems.push("MOBTALE_RECORD_REPORT_WAIT_SECONDS must be whole seconds, 0 or more");
   if (!Number.isInteger(config.samplePort) || config.samplePort < 1 || config.samplePort > 65535)
