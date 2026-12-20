@@ -63,8 +63,10 @@ a warm config cache, video first frame < 1 s at 480p.
    server's `cacheTtlSeconds`, at most 1 h) and a frame that fits the Gig UI's
    height.
 4. Done: `examples/web-sample` (`npm run sample:web`): three-step integration
-   with a small server that plays the partner backend. Not yet run in a real
-   browser; the backend allows the Gig UI's origin from mobtale-backend #23.
+   with a small server that plays the partner backend. Played end to end
+   (zone, start, video, poll, credits, session renewal) against a local backend
+   in a simulated DOM (happy-dom); not yet in a real browser. Local setup needs
+   both origins allowed and SDK 0.1.0 accepted (see its README).
 5. Native shell for the first publisher's platform (Android or iOS), then React Native.
 6. Size and performance checks in CI (bundle budget).
 
