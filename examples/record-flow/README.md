@@ -59,7 +59,9 @@ Poll campaign from the form, funds and approves it, adds a publisher dashboard
 user, plays a gig on the partner site with the key the UI issued, stops and
 clears gig delivery, pauses and resumes the campaign, shows the reports, ends
 the campaign (refunding the brand) and signs in as the new publisher user. It
-saves to `out/super-admin/`. Campaign times are entered in
+saves to `out/super-admin/`. It types each field key by key
+(`MOBTALE_RECORD_TYPE_DELAY_MS`, 60) and leaves each filled-in form on screen
+for `MOBTALE_RECORD_FORM_PAUSE_MS` (1500) before sending it. Campaign times are entered in
 `MOBTALE_RECORD_TIME_ZONE` (`Asia/Kolkata`, the backend's
 `MOBTALE_CAMPAIGN_DAY_TIMEZONE`).
 

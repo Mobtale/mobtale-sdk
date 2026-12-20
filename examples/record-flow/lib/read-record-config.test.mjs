@@ -19,6 +19,8 @@ describe("readRecordConfig", () => {
       reportWaitSeconds: 420,
       stepPauseMs: 2500,
       slowMoMs: 250,
+      typeDelayMs: 60,
+      formPauseMs: 1500,
       samplePort: 5174,
       outDir: "out",
       timeZone: "Asia/Kolkata",

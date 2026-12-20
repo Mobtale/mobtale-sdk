@@ -32,9 +32,23 @@ const names = {
 const { context, page, snap, stop } = await startRecording(config, outDir);
 const dashboard = (path) => page.goto(`${config.dashboardUrl}${path}`);
 const form = (heading) => page.locator("form", { has: page.getByRole("heading", { name: heading, exact: true }) });
+// Types like a person, so the video shows each field being filled in.
+const typeInto = async (target, text) => {
+  const field = typeof target === "string" ? page.locator(target) : target;
+  await field.click();
+  await field.pressSequentially(text, { delay: config.typeDelayMs });
+};
+// Leaves a filled-in form on screen for a moment before it is sent.
+const pressWhenFilled = async (locator) => {
+  await page.waitForTimeout(config.formPauseMs);
+  await locator.click();
+};
 // A form posts a server action that redirects to ?done=... or ?error=CODE.
 const submit = async (locator) => {
-  await Promise.all([page.waitForResponse((response) => response.request().method() === "POST"), locator.click()]);
+  await Promise.all([
+    page.waitForResponse((response) => response.request().method() === "POST"),
+    pressWhenFilled(locator),
+  ]);
   await page.waitForLoadState();
   const error = new URL(page.url()).searchParams.get("error");
   if (error) throw new Error(`the dashboard answered ${error} at ${page.url()}`);
@@ -54,14 +68,14 @@ try {
   await dashboard("/admin/brands");
   await snap("brands");
   for (const name of [names.brand, names.rivalBrand]) {
-    await page.fill("#brandName", name);
+    await typeInto("#brandName", name);
     await submit(page.getByRole("button", { name: "Add brand" }));
     await page.getByRole("cell", { name }).waitFor();
   }
   await snap("brands-added");
 
   await dashboard("/admin/publishers");
-  await page.fill("#publisherName", names.publisher);
+  await typeInto("#publisherName", names.publisher);
   await submit(page.getByRole("button", { name: "Add publisher" }));
   await snap("publisher-added");
   await Promise.all([
@@ -70,7 +84,7 @@ try {
   ]);
   const publisherId = lastPathPart();
 
-  await page.fill("#appName", names.app);
+  await typeInto("#appName", names.app);
   await page.selectOption("#platform", "web");
   await submit(page.getByRole("button", { name: "Add app" }));
   await page.getByRole("link", { name: names.app }).waitFor();
@@ -81,12 +95,12 @@ try {
   await snap("publisher-app-added-rival-blocked");
 
   await Promise.all([page.waitForURL(/\/admin\/apps\/app_/), page.getByRole("link", { name: names.app }).click()]);
-  await page.fill("#placementName", names.placement);
+  await typeInto("#placementName", names.placement);
   await submit(page.getByRole("button", { name: "Add placement" }));
   const placementRow = page.getByRole("row", { name: new RegExp(names.placement) });
   const placementId = (await placementRow.locator("code").innerText()).trim();
   await page.selectOption("#environment", "sandbox");
-  await page.getByRole("button", { name: "Issue key" }).click();
+  await pressWhenFilled(page.getByRole("button", { name: "Issue key" }));
   const sandboxSecret = await shownSecret("New sandbox API key");
   await snap("app-placement-and-sandbox-key");
 
@@ -94,29 +108,29 @@ try {
   const startsAt = toDatetimeLocal(new Date(Date.now() - 60_000), config.timeZone);
   const endsAt = toDatetimeLocal(new Date(Date.now() + 86_400_000), config.timeZone);
   await page.selectOption("#brandId", { label: names.brand });
-  await page.fill("#campaignName", names.campaign);
+  await typeInto("#campaignName", names.campaign);
   await page.selectOption("#gigType", "video_poll");
-  await page.fill("#priceRupees", "10");
-  await page.fill("#rewardCredits", "5");
+  await typeInto("#priceRupees", "10");
+  await typeInto("#rewardCredits", "5");
   await page.fill("#startsAt", startsAt);
   await page.fill("#endsAt", endsAt);
   await page.getByRole("checkbox", { name: new RegExp(names.placement) }).check();
-  await page.fill("#durationSeconds", String(config.videoSeconds));
-  await page.fill("#thumbnailUrl", config.thumbnailUrl);
-  await page.locator('input[name="renditionHeightPx"]').first().fill("480");
-  await page.locator('input[name="renditionUrl"]').first().fill(config.videoUrl);
-  await page.fill("#pollQuestion", "Would you try Acme's new snack?");
-  await page.fill("#pollOptions", "Yes\nMaybe\nNo");
+  await typeInto("#durationSeconds", String(config.videoSeconds));
+  await typeInto("#thumbnailUrl", config.thumbnailUrl);
+  await typeInto(page.locator('input[name="renditionHeightPx"]').first(), "480");
+  await typeInto(page.locator('input[name="renditionUrl"]').first(), config.videoUrl);
+  await typeInto("#pollQuestion", "Would you try Acme's new snack?");
+  await typeInto("#pollOptions", "Yes\nMaybe\nNo");
   await snap("campaign-form");
   await Promise.all([
     page.waitForURL(/\/admin\/campaigns\/cmp_/),
-    page.getByRole("button", { name: "Save draft" }).click(),
+    pressWhenFilled(page.getByRole("button", { name: "Save draft" })),
   ]);
   const campaignId = lastPathPart();
   await snap("campaign-draft");
 
   const fundForm = form("Add budget");
-  await fundForm.locator("#amountRupees").fill("1000");
+  await typeInto(fundForm.locator("#amountRupees"), "1000");
   await fundForm.getByRole("checkbox").check();
   await submit(fundForm.getByRole("button", { name: "Add budget" }));
   await snap("campaign-funded");
@@ -129,10 +143,10 @@ try {
   await statusAction("Approve", "campaign-approved");
 
   await dashboard("/admin/users");
-  await page.fill("#userName", names.publisherUser);
+  await typeInto("#userName", names.publisherUser);
   await page.selectOption("#role", "publisher");
   await page.selectOption("#userPublisherId", { label: names.publisher });
-  await page.getByRole("button", { name: "Add user" }).click();
+  await pressWhenFilled(page.getByRole("button", { name: "Add user" }));
   const publisherToken = await shownSecret(new RegExp(`Sign-in token for ${names.publisherUser}`));
   await snap("publisher-user-added");
 
@@ -151,7 +165,7 @@ try {
 
   await dashboard("/admin");
   const stopForm = form("Stop all gig delivery");
-  await stopForm.locator("#reason").fill("Recording a drill: checking the emergency stop.");
+  await typeInto(stopForm.locator("#reason"), "Recording a drill: checking the emergency stop.");
   await stopForm.getByRole("checkbox").check();
   await submit(stopForm.getByRole("button", { name: "Stop delivery" }));
   await snap("delivery-stopped");

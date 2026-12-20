@@ -13,6 +13,8 @@ export function readRecordConfig(env) {
     videoSeconds: Number(read("MOBTALE_RECORD_VIDEO_SECONDS", "15")),
     stepPauseMs: Number(read("MOBTALE_RECORD_STEP_PAUSE_MS", "2500")),
     slowMoMs: Number(read("MOBTALE_RECORD_SLOW_MO_MS", "250")),
+    typeDelayMs: Number(read("MOBTALE_RECORD_TYPE_DELAY_MS", "60")),
+    formPauseMs: Number(read("MOBTALE_RECORD_FORM_PAUSE_MS", "1500")),
     reportWaitSeconds: Number(read("MOBTALE_RECORD_REPORT_WAIT_SECONDS", "420")),
     timeZone: read("MOBTALE_RECORD_TIME_ZONE", "Asia/Kolkata"),
     samplePort: Number(read("SAMPLE_PORT", "5174")),
@@ -29,6 +31,11 @@ export function readRecordConfig(env) {
     problems.push("MOBTALE_RECORD_STEP_PAUSE_MS must be whole milliseconds, 0 or more");
   if (!Number.isInteger(config.slowMoMs) || config.slowMoMs < 0)
     problems.push("MOBTALE_RECORD_SLOW_MO_MS must be whole milliseconds, 0 or more");
+  for (const [name, value] of [
+    ["MOBTALE_RECORD_TYPE_DELAY_MS", config.typeDelayMs],
+    ["MOBTALE_RECORD_FORM_PAUSE_MS", config.formPauseMs],
+  ])
+    if (!Number.isInteger(value) || value < 0) problems.push(`${name} must be whole milliseconds, 0 or more`);
   if (!Number.isInteger(config.reportWaitSeconds) || config.reportWaitSeconds < 0)
     problems.push("MOBTALE_RECORD_REPORT_WAIT_SECONDS must be whole seconds, 0 or more");
   if (!Number.isInteger(config.samplePort) || config.samplePort < 1 || config.samplePort > 65535)
