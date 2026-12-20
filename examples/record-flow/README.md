@@ -1,0 +1,45 @@
+# Record the flow
+
+Plays the whole Mobtale flow in a real Chromium and saves numbered
+screenshots plus one video (`.webm`):
+
+1. Super Admin: overview, brands, publishers, the publisher, its app
+   (placements and keys), campaigns and the campaign.
+2. The partner site (the web sample): Gig Zone, video playing, poll question,
+   "You earned 5 Credits".
+3. Afterwards: Super Admin reports and the campaign, then the publisher's
+   earnings and reports.
+
+It creates its own brand, publisher, app, sandbox key, funded campaign and
+publisher dashboard user through the admin API, so run it against a local or
+sandbox backend, never production.
+
+## Before you run it
+
+Start these on your machine (see each repo's README):
+
+- **Backend** (`mobtale-backend`): `make run` and `make worker`, with
+  `MOBTALE_ADMIN_TOKEN` and `MOBTALE_DELIVERY_SIGNING_KEY` set, and
+  `MOBTALE_BROWSER_ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5174`.
+- **Dashboard** (`mobtale-dashboard`): `npm run dev` on port 3000.
+- **Gig UI**: `VITE_MOBTALE_SANDBOX_API_URL=http://localhost:8080 npm run dev -w @mobtale/gig-ui` (port 5173).
+- Build the web loader once: `npm run build -w @mobtale/microgig-sdk`.
+
+The video must be a real, short MP4 at an https address you may use, with a
+thumbnail image; the backend only accepts https creatives.
+
+## Run
+
+```bash
+cd examples/record-flow
+npm install
+npx playwright install chromium
+MOBTALE_ADMIN_TOKEN=... \
+MOBTALE_RECORD_VIDEO_URL=https://.../ad.mp4 \
+MOBTALE_RECORD_THUMBNAIL_URL=https://.../ad.jpg \
+MOBTALE_RECORD_VIDEO_SECONDS=15 \
+npm run record
+```
+
+Everything lands in `examples/record-flow/out/` (ignored by git). Other
+settings and their defaults are in `lib/read-record-config.mjs`.
