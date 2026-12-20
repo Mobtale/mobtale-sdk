@@ -11,6 +11,7 @@ export async function sendOnce<T>(
   path: string,
   requestId: string,
   body?: unknown,
+  keepalive = false,
 ): Promise<T> {
   let response: Response;
   try {
@@ -19,6 +20,7 @@ export async function sendOnce<T>(
       headers: await buildHeaders(context, requestId),
       body: body === undefined ? null : JSON.stringify(body),
       signal: AbortSignal.timeout(context.requestTimeoutMs),
+      keepalive,
     });
   } catch (cause) {
     const timedOut = cause instanceof DOMException && cause.name === "TimeoutError";

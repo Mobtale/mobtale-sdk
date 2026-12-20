@@ -36,7 +36,11 @@ export async function startGigUi(options: StartGigUiOptions): Promise<StartedGig
   const look =
     (await readPartnerLookFromShell(options.shell, options.settings.shellConfigTimeoutMs)) ??
     readPartnerLook(await api.getPartnerConfig().catch(() => undefined));
-  const events = new EventQueue({ send: (batch) => api.sendEvents(batch), settings: options.settings });
+  const events = new EventQueue({
+    send: (batch) => api.sendEvents(batch),
+    sendOnExit: (batch) => api.sendEventsOnExit(batch),
+    settings: options.settings,
+  });
   const controller = new GigUiController({
     api,
     shell: options.shell,

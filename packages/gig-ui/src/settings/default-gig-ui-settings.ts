@@ -6,6 +6,8 @@ export const defaultGigUiSettings: GigUiSettings = {
   // The server takes at most 100 events per batch (EventBatch.maxItems).
   maxEventsPerRequest: 100,
   maxQueuedEvents: 500,
+  // Browsers cap a keepalive request's body at 64 KB; this leaves room to spare.
+  exitBatchMaxBytes: 60_000,
   impressionVisibleMs: 1_000,
   progressMilestonesPct: [25, 50, 75, 100],
   // 480p starts fast on 4G and on low-end Android.

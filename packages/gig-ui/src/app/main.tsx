@@ -62,6 +62,12 @@ if (root && shellOrigin && window.parent !== window) {
         controller.setForeground(foreground);
         if (!foreground) void events.flush();
       };
+      // A hidden page may be closed without another event, so its events go out
+      // as requests that outlive it.
+      const leavePage = () => {
+        controller.setForeground(false);
+        void events.flushOnExit();
+      };
       shell.on("networkChanged", (payload) => {
         const online = readOnline(payload);
         if (online !== undefined) controller.setOnline(online);
@@ -70,8 +76,10 @@ if (root && shellOrigin && window.parent !== window) {
         const foreground = readForeground(payload);
         if (foreground !== undefined) setForeground(foreground);
       });
-      document.addEventListener("visibilitychange", () => setForeground(document.visibilityState === "visible"));
-      window.addEventListener("pagehide", () => void events.flush());
+      document.addEventListener("visibilitychange", () =>
+        document.visibilityState === "visible" ? setForeground(true) : leavePage(),
+      );
+      window.addEventListener("pagehide", () => void events.flushOnExit());
       render(
         <GigUiApp
           controller={controller}

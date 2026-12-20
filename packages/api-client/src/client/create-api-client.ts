@@ -4,6 +4,7 @@ import { getPartnerConfig } from "../operations/get-partner-config.js";
 import { listCreditTransactions } from "../operations/list-credit-transactions.js";
 import { requestGigs } from "../operations/request-gigs.js";
 import { sendEvents } from "../operations/send-events.js";
+import { sendEventsOnExit } from "../operations/send-events-on-exit.js";
 import { startEngagement } from "../operations/start-engagement.js";
 import type { ApiContext } from "./api-context.js";
 import type { ClientOptions } from "./client-options.js";
@@ -35,5 +36,6 @@ export function createApiClient(options: ClientOptions): MobtaleApiClient {
     getCreditBalance: () => getCreditBalance(context),
     listCreditTransactions: (cursor) => listCreditTransactions(context, cursor),
     sendEvents: (events) => sendEvents(context, events),
+    sendEventsOnExit: (events) => sendEventsOnExit(context, events),
   };
 }

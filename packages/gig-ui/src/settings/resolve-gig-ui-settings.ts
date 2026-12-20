@@ -11,6 +11,10 @@ export function resolveGigUiSettings(overrides: Partial<GigUiSettings> = {}): Gi
       defaults.maxEventsPerRequest,
     ),
     maxQueuedEvents: positiveInteger(overrides.maxQueuedEvents, defaults.maxQueuedEvents),
+    exitBatchMaxBytes: Math.min(
+      positiveInteger(overrides.exitBatchMaxBytes, defaults.exitBatchMaxBytes),
+      defaults.exitBatchMaxBytes,
+    ),
     impressionVisibleMs: positiveInteger(overrides.impressionVisibleMs, defaults.impressionVisibleMs),
     progressMilestonesPct: milestones(overrides.progressMilestonesPct, defaults.progressMilestonesPct),
     preferredVideoHeightPx: positiveInteger(overrides.preferredVideoHeightPx, defaults.preferredVideoHeightPx),

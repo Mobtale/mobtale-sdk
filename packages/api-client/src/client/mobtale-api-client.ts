@@ -17,4 +17,5 @@ export type MobtaleApiClient = {
   getCreditBalance(): Promise<CreditBalance>;
   listCreditTransactions(cursor?: string): Promise<CreditTransactionPage>;
   sendEvents(events: SdkEvent[]): Promise<EventBatchResult>;
+  sendEventsOnExit(events: SdkEvent[]): Promise<EventBatchResult>;
 };
