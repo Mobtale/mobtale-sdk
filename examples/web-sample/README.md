@@ -45,6 +45,19 @@ MOBTALE_API_URL=http://localhost:8080 MOBTALE_GIG_UI_URL=http://localhost:5173/ 
 MOBTALE_API_SECRET=... MOBTALE_PLACEMENT_ID=... npm run sample:web
 ```
 
-The Gig UI calls the API from its own origin, so the backend has to allow it:
-set `MOBTALE_BROWSER_ALLOWED_ORIGINS=http://localhost:5173` in the backend's
-`.env` (mobtale-backend PR #23).
+Both pages call the API from the browser: the Gig UI from its own origin, and
+the loader on the sample page (partner config, queued completions) from the
+sample's. The backend has to allow both, so set this in the backend's `.env`:
+
+```bash
+MOBTALE_BROWSER_ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5174
+```
+
+Without the sample's origin the loader's own calls are refused and the Gig UI
+fetches the config itself, which still works but hides a setup mistake that a
+partner's real site would hit.
+
+The backend must also accept this SDK's version (`0.1.0`, sent as
+`X-SDK-Version`): `MOBTALE_SDK_MIN_VERSION` at `0.1.0` or lower, which is the
+default from mobtale-backend #26. Otherwise every call gets 426 and the zone
+shows "Offers didn't load".
