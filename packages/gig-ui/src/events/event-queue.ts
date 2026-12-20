@@ -2,19 +2,21 @@ import { ApiError, type SdkEvent, type SendOptions } from "@mobtale/api-client";
 import type { EventInput } from "../types/event-input.js";
 import type { EventQueueOptions } from "../types/event-queue-options.js";
 import type { TimerHandle } from "../types/timer-handle.js";
+import { batchesWithinBytes } from "./batches-within-bytes.js";
 import { newEventId } from "./new-event-id.js";
 
 // Sends analytics events in batches. It never throws: events that fail with a
 // retryable error go back to the front and are resent with the same sequence
 // numbers, which the server deduplicates; a batch the server refuses is dropped.
-// A flush asked for with keepalive (the page is going away) sends every batch
-// of that run with keepalive, so the browser doesn't cancel it on unload.
+// A flush asked for with keepalive (the page is going away) starts every batch
+// at once with keepalive, including one already on its way, since nothing after
+// an await runs once the page unloads.
 export class EventQueue {
   private pending: SdkEvent[] = [];
   private nextSequence: number;
   private timer: TimerHandle | undefined;
   private inFlight: Promise<void> | undefined;
-  private sendsWithKeepalive = false;
+  private sending: SdkEvent[] = [];
   private readonly nowMs: () => number;
   private readonly setTimer: (run: () => void, delayMs: number) => TimerHandle;
   private readonly clearTimer: (handle: TimerHandle) => void;
@@ -51,11 +53,10 @@ export class EventQueue {
   }
 
   flush(options: SendOptions = {}): Promise<void> {
-    if (options.keepalive) this.sendsWithKeepalive = true;
     this.cancelTimer();
+    if (options.keepalive) return this.sendBeforeLeaving();
     this.inFlight ??= this.sendPending().finally(() => {
       this.inFlight = undefined;
-      this.sendsWithKeepalive = false;
       if (this.pending.length > 0) this.scheduleFlush();
     });
     return this.inFlight;
@@ -68,16 +69,45 @@ export class EventQueue {
   private async sendPending(): Promise<void> {
     while (this.pending.length > 0) {
       const batch = this.pending.splice(0, this.options.settings.maxEventsPerRequest);
+      this.sending = batch;
       try {
-        await this.options.send(batch, { keepalive: this.sendsWithKeepalive });
+        await this.options.send(batch, { keepalive: false });
       } catch (error) {
         if (isWorthRetrying(error)) {
           this.pending.unshift(...batch);
           this.dropOverflow();
           return;
         }
+      } finally {
+        this.sending = [];
       }
     }
+  }
+
+  // Resent events keep their sequence numbers, which the server deduplicates.
+  // Events stay queued until their send succeeds, in case the page lives on.
+  private sendBeforeLeaving(): Promise<void> {
+    const batches = batchesWithinBytes(
+      [...this.sending, ...this.pending],
+      this.options.settings.keepaliveMaxBytes,
+      this.options.settings.maxEventsPerRequest,
+    );
+    const sends = batches.map((batch) =>
+      this.options.send(batch, { keepalive: true }).then(
+        () => this.forget(batch),
+        (error: unknown) => {
+          if (!isWorthRetrying(error)) this.forget(batch);
+        },
+      ),
+    );
+    return Promise.all(sends).then(() => {
+      if (this.pending.length > 0) this.scheduleFlush();
+    });
+  }
+
+  private forget(sent: SdkEvent[]): void {
+    const ids = new Set(sent.map((event) => event.eventId));
+    this.pending = this.pending.filter((event) => !ids.has(event.eventId));
   }
 
   private scheduleFlush(): void {

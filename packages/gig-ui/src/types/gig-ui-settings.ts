@@ -3,6 +3,7 @@ export type GigUiSettings = {
   flushAtEventCount: number;
   maxEventsPerRequest: number;
   maxQueuedEvents: number;
+  keepaliveMaxBytes: number;
   impressionVisibleMs: number;
   progressMilestonesPct: readonly number[];
   preferredVideoHeightPx: number;
