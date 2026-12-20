@@ -1,4 +1,5 @@
 import type { ApiContext } from "../client/api-context.js";
+import type { SendOptions } from "../types/send-options.js";
 import { ApiError } from "../client/api-error.js";
 import { buildHeaders } from "./build-headers.js";
 import { toApiError } from "./to-api-error.js";
@@ -11,6 +12,7 @@ export async function sendOnce<T>(
   path: string,
   requestId: string,
   body?: unknown,
+  options: SendOptions = {},
 ): Promise<T> {
   let response: Response;
   try {
@@ -19,6 +21,7 @@ export async function sendOnce<T>(
       headers: await buildHeaders(context, requestId),
       body: body === undefined ? null : JSON.stringify(body),
       signal: AbortSignal.timeout(context.requestTimeoutMs),
+      keepalive: options.keepalive ?? false,
     });
   } catch (cause) {
     const timedOut = cause instanceof DOMException && cause.name === "TimeoutError";

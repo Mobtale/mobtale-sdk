@@ -10,6 +10,7 @@ type Outcome = "ok" | "retryable" | "refused" | "crash";
 
 function setup(outcomes: Outcome[] = [], settings: Partial<GigUiSettings> = {}) {
   const sent: SdkEvent[][] = [];
+  const keepalives: (boolean | undefined)[] = [];
   const timers = manualTimers();
   let ids = 0;
   const queue = new EventQueue({
@@ -19,15 +20,16 @@ function setup(outcomes: Outcome[] = [], settings: Partial<GigUiSettings> = {}) 
     clearTimer: timers.clearTimer,
     newEventId: () => `evt_${++ids}`,
     initialSequence: 100,
-    send: async (events) => {
+    send: async (events, options) => {
       sent.push(events);
+      keepalives.push(options.keepalive);
       const outcome = outcomes.shift() ?? "ok";
       if (outcome === "retryable") throw apiError("RATE_LIMITED", true);
       if (outcome === "refused") throw apiError("INVALID_REQUEST");
       if (outcome === "crash") throw new TypeError("boom");
     },
   });
-  return { queue, sent, timers, sequences: (batch: number) => sent[batch]?.map((event) => event.sequence) };
+  return { queue, sent, keepalives, timers, sequences: (batch: number) => sent[batch]?.map((event) => event.sequence) };
 }
 
 describe("EventQueue", () => {
@@ -131,6 +133,18 @@ describe("EventQueue", () => {
     await queue.flush();
     expect(sent).toEqual([]);
     expect(timers.pendingDelaysMs()).toEqual([]);
+  });
+
+  it("sends with keepalive only when asked, so a flush on pagehide survives the unload", async () => {
+    const { queue, keepalives } = setup([], { flushAtEventCount: 50, maxEventsPerRequest: 1 });
+    queue.enqueue({ name: "gig_opened" });
+    await queue.flush();
+    queue.enqueue({ name: "gig_completed" });
+    queue.enqueue({ name: "gig_impression" });
+    await queue.flush({ keepalive: true });
+    queue.enqueue({ name: "gig_zone_opened" });
+    await queue.flush();
+    expect(keepalives).toEqual([false, true, true, false]);
   });
 
   it("cancels its timer when stopped", () => {

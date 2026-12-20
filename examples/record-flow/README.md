@@ -25,6 +25,15 @@ Start these on your machine (see each repo's README):
 - **Gig UI**: `VITE_MOBTALE_SANDBOX_API_URL=http://localhost:8080 npm run dev -w @mobtale/gig-ui` (port 5173).
 - Build the web loader once: `npm run build -w @mobtale/microgig-sdk`.
 
+Each screen stays on the video for `MOBTALE_RECORD_STEP_PAUSE_MS` (2500)
+after its screenshot, and every click and keystroke is slowed by
+`MOBTALE_RECORD_SLOW_MO_MS` (250). Set both to 0 for the fastest run.
+
+After the gig the script waits, up to `MOBTALE_RECORD_REPORT_WAIT_SECONDS`
+(420), until the reports count the impression: the worker rolls events up
+every `MOBTALE_EVENT_ROLLUP_INTERVAL` (5m by default). Set that to `15s` in
+the backend's `.env` for a quicker local run.
+
 The video must be a real, short MP4 at an https address you may use, with a
 thumbnail image; the backend only accepts https creatives.
 

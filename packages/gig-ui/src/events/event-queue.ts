@@ -1,4 +1,4 @@
-import { ApiError, type SdkEvent } from "@mobtale/api-client";
+import { ApiError, type SdkEvent, type SendOptions } from "@mobtale/api-client";
 import type { EventInput } from "../types/event-input.js";
 import type { EventQueueOptions } from "../types/event-queue-options.js";
 import type { TimerHandle } from "../types/timer-handle.js";
@@ -7,11 +7,14 @@ import { newEventId } from "./new-event-id.js";
 // Sends analytics events in batches. It never throws: events that fail with a
 // retryable error go back to the front and are resent with the same sequence
 // numbers, which the server deduplicates; a batch the server refuses is dropped.
+// A flush asked for with keepalive (the page is going away) sends every batch
+// of that run with keepalive, so the browser doesn't cancel it on unload.
 export class EventQueue {
   private pending: SdkEvent[] = [];
   private nextSequence: number;
   private timer: TimerHandle | undefined;
   private inFlight: Promise<void> | undefined;
+  private sendsWithKeepalive = false;
   private readonly nowMs: () => number;
   private readonly setTimer: (run: () => void, delayMs: number) => TimerHandle;
   private readonly clearTimer: (handle: TimerHandle) => void;
@@ -47,10 +50,12 @@ export class EventQueue {
     return event;
   }
 
-  flush(): Promise<void> {
+  flush(options: SendOptions = {}): Promise<void> {
+    if (options.keepalive) this.sendsWithKeepalive = true;
     this.cancelTimer();
     this.inFlight ??= this.sendPending().finally(() => {
       this.inFlight = undefined;
+      this.sendsWithKeepalive = false;
       if (this.pending.length > 0) this.scheduleFlush();
     });
     return this.inFlight;
@@ -64,7 +69,7 @@ export class EventQueue {
     while (this.pending.length > 0) {
       const batch = this.pending.splice(0, this.options.settings.maxEventsPerRequest);
       try {
-        await this.options.send(batch);
+        await this.options.send(batch, { keepalive: this.sendsWithKeepalive });
       } catch (error) {
         if (isWorthRetrying(error)) {
           this.pending.unshift(...batch);

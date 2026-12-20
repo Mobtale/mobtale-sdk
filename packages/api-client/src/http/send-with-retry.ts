@@ -1,6 +1,7 @@
 import type { ApiContext } from "../client/api-context.js";
 import { ApiError } from "../client/api-error.js";
 import { newRequestId } from "../ids/new-request-id.js";
+import type { SendOptions } from "../types/send-options.js";
 import { backoffDelayMs } from "./backoff-delay-ms.js";
 import { sendOnce, type HttpMethod } from "./send-once.js";
 
@@ -11,12 +12,13 @@ export async function sendWithRetry<T>(
   method: HttpMethod,
   path: string,
   body?: unknown,
+  options: SendOptions = {},
 ): Promise<T> {
   const requestId = newRequestId();
   let renewed = false;
   for (let attempt = 1; ; attempt++) {
     try {
-      return await sendOnce<T>(context, method, path, requestId, body);
+      return await sendOnce<T>(context, method, path, requestId, body, options);
     } catch (error) {
       if (error instanceof ApiError && error.code === "SESSION_EXPIRED" && !renewed) {
         renewed = true;
