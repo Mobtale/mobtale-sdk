@@ -50,5 +50,18 @@ MOBTALE_RECORD_VIDEO_SECONDS=15 \
 npm run record
 ```
 
+### Super Admin flow
+
+`npm run record:admin` (same settings) does the Super Admin's whole job in
+the dashboard UI, with no API seeding: adds two brands, a publisher, its web
+app, a placement and a sandbox key, blocks the rival brand, creates a Video
+Poll campaign from the form, funds and approves it, adds a publisher dashboard
+user, plays a gig on the partner site with the key the UI issued, stops and
+clears gig delivery, pauses and resumes the campaign, shows the reports, ends
+the campaign (refunding the brand) and signs in as the new publisher user. It
+saves to `out/super-admin/`. Campaign times are entered in
+`MOBTALE_RECORD_TIME_ZONE` (`Asia/Kolkata`, the backend's
+`MOBTALE_CAMPAIGN_DAY_TIMEZONE`).
+
 Everything lands in `examples/record-flow/out/` (ignored by git). Other
 settings and their defaults are in `lib/read-record-config.mjs`.

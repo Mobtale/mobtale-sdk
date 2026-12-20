@@ -21,6 +21,7 @@ describe("readRecordConfig", () => {
       slowMoMs: 250,
       samplePort: 5174,
       outDir: "out",
+      timeZone: "Asia/Kolkata",
     });
   });
 

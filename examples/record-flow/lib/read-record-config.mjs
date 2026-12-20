@@ -14,6 +14,7 @@ export function readRecordConfig(env) {
     stepPauseMs: Number(read("MOBTALE_RECORD_STEP_PAUSE_MS", "2500")),
     slowMoMs: Number(read("MOBTALE_RECORD_SLOW_MO_MS", "250")),
     reportWaitSeconds: Number(read("MOBTALE_RECORD_REPORT_WAIT_SECONDS", "420")),
+    timeZone: read("MOBTALE_RECORD_TIME_ZONE", "Asia/Kolkata"),
     samplePort: Number(read("SAMPLE_PORT", "5174")),
     outDir: read("MOBTALE_RECORD_OUT_DIR", "out"),
   };

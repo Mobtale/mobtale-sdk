@@ -1,11 +1,10 @@
 // Records the whole Mobtale flow in a real Chromium: the Super Admin's setup
 // pages, a user playing a Video Poll gig on the partner site, and the reports
 // and earnings afterwards. Screenshots and a video go to MOBTALE_RECORD_OUT_DIR.
-import { mkdir } from "node:fs/promises";
-import { chromium } from "playwright";
 import { readRecordConfig } from "./lib/read-record-config.mjs";
 import { seedFlow } from "./lib/seed-flow.mjs";
 import { signInToDashboard } from "./lib/sign-in-to-dashboard.mjs";
+import { startRecording } from "./lib/start-recording.mjs";
 import { startSampleServer } from "./lib/start-sample-server.mjs";
 import { waitForImpression } from "./lib/wait-for-impression.mjs";
 
@@ -16,29 +15,12 @@ if (!result.ok) {
 }
 const config = result.config;
 const runId = Date.now().toString(36);
-await mkdir(config.outDir, { recursive: true });
 
 const seeded = await seedFlow(config, runId);
 console.log("seeded", { ...seeded, sandboxSecret: "(hidden)", publisherToken: "(hidden)" });
 const sample = await startSampleServer(config, seeded);
 
-const browser = await chromium.launch({ slowMo: config.slowMoMs });
-const context = await browser.newContext({
-  viewport: { width: 1280, height: 800 },
-  recordVideo: { dir: config.outDir, size: { width: 1280, height: 800 } },
-});
-const page = await context.newPage();
-let shot = 0;
-const snap = async (name) => {
-  shot += 1;
-  const path = `${config.outDir}/${String(shot).padStart(2, "0")}-${name}.png`;
-  // caret "initial": the default hides the caret by editing inputs' style,
-  // which React reports as a hydration mismatch when a shot lands mid-hydration.
-  await page.screenshot({ path, fullPage: true, caret: "initial" });
-  console.log("saved", path);
-  // Keeps each screen on the video long enough to read.
-  await page.waitForTimeout(config.stepPauseMs);
-};
+const { context, page, snap, stop } = await startRecording(config, config.outDir);
 
 try {
   await signInToDashboard(page, config, config.adminToken);
@@ -85,8 +67,7 @@ try {
   await page.goto(`${config.dashboardUrl}/publisher/reports?environment=sandbox`);
   await snap("publisher-reports");
 } finally {
-  await context.close();
-  await browser.close();
+  await stop();
   sample.kill();
 }
 console.log(`done: screenshots and a .webm video are in ${config.outDir}`);
