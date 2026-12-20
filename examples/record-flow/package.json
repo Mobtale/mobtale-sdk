@@ -1,0 +1,12 @@
+{
+  "name": "mobtale-record-flow",
+  "private": true,
+  "type": "module",
+  "description": "Records the whole Mobtale flow in a real browser: screenshots and a video.",
+  "scripts": {
+    "record": "node record-flow.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.63.0"
+  }
+}
