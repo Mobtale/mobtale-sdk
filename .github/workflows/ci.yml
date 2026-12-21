@@ -25,3 +25,12 @@ jobs:
       - run: npm run build
       - name: Gig UI first load and web loader stay within budget
         run: npm run check:size
+
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the Gig UI image
+        run: docker build --target gig-ui --build-arg VITE_MOBTALE_SANDBOX_API_URL=https://api.dev.mobtale.com -t mobtale-gig-ui .
+      - name: Build the web sample image
+        run: docker build --target web-sample -t mobtale-web-sample .
