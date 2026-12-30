@@ -31,3 +31,7 @@ starts. The backend's `deploy/sandbox` runs both behind Caddy for the hosted
 sandbox.
 
 See `CLAUDE.md`, `CODEBUILDING.md` and `ARCHITECTURE.md`.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
